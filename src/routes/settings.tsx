@@ -20,10 +20,8 @@ import { RULES } from "@/lib/ghost/risk";
 import {
   replaceLedger,
   resetLedger,
-  resetSync,
   setAsOf,
   setReviewer,
-  syncStore,
   useSyncState,
   useWorkspace,
 } from "@/lib/ghost/store";
@@ -54,9 +52,6 @@ function SettingsPage() {
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const today = new Date().toISOString().slice(0, 10);
 
-  const clearRemoteMarks = () =>
-    syncStore.update((s) => ({ ...s, docs: {}, advice: {}, lastError: null }));
-
   const onImport = async (f: File | undefined) => {
     if (!f) return;
     if (f.size > 2_000_000) return setImportErrors(["File is larger than 2 MB."]);
@@ -64,8 +59,8 @@ function SettingsPage() {
     if (file.current) file.current.value = "";
     if (!res.ok) return setImportErrors(res.errors);
     setImportErrors([]);
+    // The store drops cloud answers and the sync marks of documents that changed.
     replaceLedger(res.events);
-    clearRemoteMarks();
     toast.success("Ledger imported", {
       description: `${res.events.length} events validated and loaded.`,
     });
@@ -214,10 +209,7 @@ function SettingsPage() {
             <AlertDialogAction
               className="gbtn gbtn-primary"
               onClick={() => {
-                const enabled = sync.enabled;
                 resetLedger();
-                resetSync();
-                if (enabled) syncStore.update((s) => ({ ...s, enabled: true }));
                 toast.success("Ledger reset to the demo data");
               }}
             >

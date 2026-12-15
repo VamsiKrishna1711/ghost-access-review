@@ -46,7 +46,9 @@ export type FailureCode =
   | "not_configured"
   | "invalid_input"
   | "upstream_error"
-  | "timeout";
+  | "timeout"
+  /** Client-side only: an answer arrived for facts that no longer hold and was discarded. */
+  | "stale";
 
 export type Failure = { ok: false; code: FailureCode; message: string; status?: number };
 

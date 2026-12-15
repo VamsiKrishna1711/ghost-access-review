@@ -19,7 +19,7 @@ Ghost Access does three things:
 ```text
 Browser (works fully offline from any API)
   localStorage  ghost-access.ledger.v1   append-only event log + reviewer + review date
-  localStorage  ghost-access.sync.v1     opt-in flag, per-document sync status, last Hindsight advice
+  localStorage  ghost-access.sync.v1     opt-in flag, bank id, per-document sync status (by content hash), Hindsight advice (by ledger + date)
   sessionStorage ghost-access.passcode   operator passcode, this tab only
 
   src/lib/ghost/ledger.ts     events -> cases (pure projection), validation, import/export
@@ -126,12 +126,14 @@ For local dev, put the same four variables in your shell environment before `bun
 
 ## Tests
 
-`bunx vitest run` — 44 tests in `src/test/`:
+`bunx vitest run` — 69 tests in `src/test/`:
 
 - `risk.test.ts` — determinism, every scenario's level, expiry-day boundaries, exception lapse, no mutation.
 - `learning.test.ts` — a decision changes a similar case, does not leak to unrelated ones, never overrides a hard expiry, reopen keeps audit history.
 - `ledger.test.ts` — seed validity, export/import round trip, rejected imports, exception date rules, stable document ids.
 - `memory-api.test.ts` — guard fails closed, wrong passcode never reaches Hindsight, exact request shapes for bank/retain/status/recall/reflect, retry policy, server-side hard-expiry override, API key never in any response.
+- `freshness.test.ts` — cached AI advice is shown only for the exact ledger, review date and bank it was made for; never a non-removal answer against a hard expiry; sync marks count only for the bank and content that was sent.
+- `store.integration.test.ts` — real store, projection and browser storage: GA-1002 decision → GA-1011 precedent → reload → hard expiry; refused and unreadable saves; late cloud answers discarded; only new or changed documents are sent.
 
 The Hindsight tests use a mocked `fetch` built from the Hindsight OpenAPI document. They prove the contract, not a live account.
 
@@ -164,5 +166,8 @@ The app itself is unpublished. Publishing is a separate, deliberate step.
 - The sync passcode is a shared operator secret, not per-user sign-in. Anyone who has it can spend the Hindsight quota.
 - Resetting the local ledger does not delete documents already sent to Hindsight. Use a new `HINDSIGHT_BANK_ID` for a clean remote slate.
 - Hindsight indexing is asynchronous; a just-synced decision may not be recalled for a short while. The app polls and shows "Indexing…".
+- If the browser refuses to store the ledger, a warning stays on screen with a JSON export; the unsaved work is lost on reload unless exported. Only ledger saves are watched, not the small sync-status record.
+- Sync marks saved by an earlier version carry no bank or content hash and are dropped once, so those documents are sent again (same ids, no duplicates).
+- A tab left open notices a new UTC day within about 20 seconds, not at the exact second.
 - Local similarity is a simple, explainable score, not a learned model.
 - The 3D scene needs WebGL; without it a static pixel ghost with the same clickable cases is shown.

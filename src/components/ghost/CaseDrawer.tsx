@@ -3,10 +3,17 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { useMemorySync } from "@/hooks/use-memory-sync";
+import { useDocSync, useMemorySync } from "@/hooks/use-memory-sync";
+import { freshAdvice } from "@/lib/ghost/freshness";
 import { documentIdFor, eventIdFromDocumentId } from "@/lib/ghost/memory-docs";
 import { SIGNAL_LABELS } from "@/lib/ghost/risk";
-import { recordDecision, reopenCase, useSyncState, type CaseRow } from "@/lib/ghost/store";
+import {
+  recordDecision,
+  reopenCase,
+  useSyncState,
+  useWorkspace,
+  type CaseRow,
+} from "@/lib/ghost/store";
 import {
   DECISIONS,
   DECISION_LABELS,
@@ -16,6 +23,7 @@ import {
 } from "@/lib/ghost/types";
 import type { RemoteMemory } from "@/lib/memory-contract";
 
+import { StorageWarning } from "./StorageWarning";
 import {
   Field,
   RecLabel,
@@ -62,7 +70,10 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
   const { busy, askAdvice, syncAll } = useMemorySync();
   const today = a.asOf;
   const cited = useMemo(() => new Set(a.signals.flatMap((s) => s.eventIds)), [a.signals]);
-  const advice = sync.advice[c.grantId];
+  const ws = useWorkspace();
+  const docSync = useDocSync(ws);
+  // Only advice made for this exact ledger, review date and bank is ever shown.
+  const advice = freshAdvice(sync, row, ws.fingerprint);
   const localIds = useMemo(() => new Set(c.timeline.map((e) => e.id)), [c.timeline]);
 
   const [decision, setDecision] = useState<Decision>(
@@ -98,8 +109,11 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
     if (sync.enabled) void syncAll();
   };
   const ask = async () => {
-    const err = await askAdvice(row);
-    if (err) toast.error("Hindsight advice failed", { description: err.message });
+    const err = await askAdvice(c.grantId);
+    if (err)
+      toast.error(err.code === "stale" ? "Hindsight answer discarded" : "Hindsight advice failed", {
+        description: err.message,
+      });
   };
 
   return (
@@ -121,6 +135,7 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
           {a.hardExpiry ? <Tag>Hard expiry passed</Tag> : null}
         </div>
       </header>
+      <StorageWarning testId="storage-warning-drawer" />
 
       <div className="space-y-8 p-5">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
@@ -311,7 +326,11 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
                   />
                 </div>
               ) : (
-                <p className="text-sm">No advice requested yet for this case.</p>
+                <p className="text-sm">
+                  {sync.advice[c.grantId]
+                    ? "An earlier answer was discarded because the ledger, review date or bank changed since. Ask again."
+                    : "No current advice for this case."}
+                </p>
               )}
             </div>
           )}
@@ -451,7 +470,7 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
                     [{e.id}] · {e.actor}
                   </span>
                   {cited.has(e.id) ? <Tag solid>Cited</Tag> : null}
-                  <SyncBadge sync={sync.docs[documentIdFor(e)]} />
+                  <SyncBadge sync={docSync.get(documentIdFor(e))} />
                 </div>
                 <p className="mt-1 text-sm">{describeEvent(e)}</p>
               </li>

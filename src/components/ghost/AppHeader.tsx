@@ -2,10 +2,11 @@ import { Link } from "@tanstack/react-router";
 import { Settings } from "lucide-react";
 import { useEffect } from "react";
 
-import { MAX_CHECKS, useMemorySync } from "@/hooks/use-memory-sync";
+import { MAX_CHECKS, useBankGuard, useMemorySync } from "@/hooks/use-memory-sync";
 import { getPasscode, useSyncState } from "@/lib/ghost/store";
 
 import { GhostMark } from "./Logo";
+import { StorageWarning } from "./StorageWarning";
 
 const LINKS = [
   { to: "/", label: "Review" },
@@ -32,6 +33,7 @@ function usePendingPoller() {
 
 export function AppHeader() {
   const cloud = usePendingPoller();
+  useBankGuard();
   return (
     <header className="sticky top-0 z-40 border-b-[3px] border-foreground bg-background">
       <div className="mx-auto grid max-w-[1500px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 sm:px-6 md:grid-cols-[auto_minmax(0,1fr)_auto]">
@@ -75,6 +77,7 @@ export function AppHeader() {
           </Link>
         </div>
       </div>
+      <StorageWarning />
     </header>
   );
 }

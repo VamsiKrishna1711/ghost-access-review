@@ -5,7 +5,8 @@ import { SyncBadge, Tag, describeEvent, fmtStamp } from "@/components/ghost/bits
 import { downloadText } from "@/lib/ghost/download";
 import { buildExport } from "@/lib/ghost/ledger";
 import { documentIdFor } from "@/lib/ghost/memory-docs";
-import { useSyncState, useWorkspace } from "@/lib/ghost/store";
+import { useDocSync } from "@/hooks/use-memory-sync";
+import { useWorkspace } from "@/lib/ghost/store";
 import { EVENT_LABELS, type EventType } from "@/lib/ghost/types";
 
 const META =
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/history")({
 
 function History() {
   const ws = useWorkspace();
-  const sync = useSyncState();
+  const docSync = useDocSync(ws);
   const [type, setType] = useState<EventType | "">("");
   const [q, setQ] = useState("");
 
@@ -109,7 +110,7 @@ function History() {
                 </p>
               </div>
               <div>
-                <SyncBadge sync={sync.docs[documentIdFor(e)]} />
+                <SyncBadge sync={docSync.get(documentIdFor(e))} />
               </div>
             </li>
           ))}

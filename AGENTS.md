@@ -44,3 +44,6 @@ use the editor.
 - three.js is imported only by `GhostScene.tsx`, lazy-loaded from `GhostStage.tsx`. Node chips are DOM buttons in fixed side rails owned by `GhostStage` (never moved by the scene); the scene only re-aims one SVG leader line per node. Why: moving labels clipped and overlapped. Do not use drei `<Html>` (React 19 unmount errors).
 - Fonts are self-hosted in `src/assets/fonts` with `@font-face` in `src/styles.css`. Why: package CSS imports resolved font URLs wrongly.
 - Tests: `bunx vitest run --maxWorkers=2`.
+- Cached cloud data is read only through `freshness.ts`: AI advice via `freshAdvice` (keyed to ledger fingerprint, review date, bank), sync marks via `docSyncFor`/`useDocSync` (keyed to bank and content hash). Never read `sync.advice` or `sync.docs` directly in UI. Why: stale advice or confirmations must never be shown.
+- Cloud calls and what is kept from their answers live in `sync-actions.ts` (server fn injected); late answers are discarded there. Hooks only wrap them.
+- `createStore` never hides a failed save: ledger health is shown by `StorageWarning` (header and case drawer), and an unreadable saved ledger is only replaced by `overwriteUnreadableLedger` after the user confirms.

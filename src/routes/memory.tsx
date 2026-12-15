@@ -3,10 +3,16 @@ import { useMemo } from "react";
 import { toast } from "sonner";
 
 import { RecLabel, SectionTitle, SyncBadge, Tag, fmtDay } from "@/components/ghost/bits";
-import { MAX_CHECKS, useMemoryStatus, useMemorySync } from "@/hooks/use-memory-sync";
+import { MAX_CHECKS, useDocSync, useMemoryStatus, useMemorySync } from "@/hooks/use-memory-sync";
 import { buildMemoryDocs } from "@/lib/ghost/memory-docs";
 import { SIGNAL_LABELS, type SignalCode } from "@/lib/ghost/risk";
-import { setPasscode, syncStore, usePasscode, useSyncState, useWorkspace } from "@/lib/ghost/store";
+import {
+  setPasscode,
+  setSyncEnabled,
+  usePasscode,
+  useSyncState,
+  useWorkspace,
+} from "@/lib/ghost/store";
 import { DECISION_LABELS } from "@/lib/ghost/types";
 
 const META =
@@ -40,15 +46,16 @@ function Memory() {
     () => buildMemoryDocs(ws.state.events, ws.cases),
     [ws.state.events, ws.cases],
   );
+  const docSync = useDocSync(ws);
   const tally = useMemo(() => {
     const t = { local: 0, pending: 0, confirmed: 0, error: 0 };
     for (const d of docs) {
-      const s = sync.docs[d.documentId];
+      const s = docSync.get(d.documentId);
       if (!s) t.local++;
       else t[s.status]++;
     }
     return t;
-  }, [docs, sync.docs]);
+  }, [docs, docSync]);
   const affected = ws.queue.filter((r) => r.m.matches.length > 0);
   const ready = Boolean(status.data?.hindsightConfigured && status.data.guardConfigured);
   const canCall = sync.enabled && ready && passcode.length > 0 && busy === null;
@@ -218,7 +225,7 @@ function Memory() {
                   className="mt-0.5 size-6 cursor-pointer appearance-none border-[3px] border-foreground bg-background checked:bg-foreground disabled:cursor-not-allowed disabled:opacity-40"
                   checked={sync.enabled}
                   disabled={!ready && !sync.enabled}
-                  onChange={(e) => syncStore.update((s) => ({ ...s, enabled: e.target.checked }))}
+                  onChange={(e) => setSyncEnabled(e.target.checked)}
                 />
                 <span className="text-sm font-semibold">
                   Send ledger evidence and my decisions to Hindsight Cloud
@@ -309,6 +316,7 @@ function Memory() {
 
           <h3 className="label-mono mb-2 mt-8 font-semibold">
             Documents ({docs.length}) · one per ledger event, stable id
+            {sync.bankId ? ` · statuses for bank ${sync.bankId}` : ""}
           </h3>
           <div className="max-h-[520px] overflow-auto border-[3px] border-foreground">
             <table className="w-full min-w-[560px] border-collapse text-left text-sm">
@@ -323,7 +331,7 @@ function Memory() {
               </thead>
               <tbody>
                 {[...docs].reverse().map((d) => {
-                  const s = sync.docs[d.documentId];
+                  const s = docSync.get(d.documentId);
                   return (
                     <tr key={d.documentId} className="border-t-2 border-foreground align-top">
                       <td className="px-2.5 py-2 font-mono text-xs font-semibold">
