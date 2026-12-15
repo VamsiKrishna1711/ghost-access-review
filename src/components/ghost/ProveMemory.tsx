@@ -18,10 +18,23 @@ type Props = {
   canAsk: boolean;
   asking: boolean;
   onAsk: (grantId: string) => void;
+  /** Why Ask is disabled and the one control that fixes it. Null when nothing is in the way. */
+  blocker: AskBlocker | null;
 };
 
+export type AskBlocker = { text: string; label: string; targetId: string };
+
+/** Scrolls to the control that unblocks Ask Hindsight and puts the keyboard focus on it. */
+function goTo(targetId: string) {
+  const el = document.getElementById(targetId);
+  if (!el) return;
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
+  el.focus({ preventScroll: true });
+}
+
 /** The judge moment. Demo ledger only; every value is derived live, nothing is scripted. */
-export function ProveMemory({ ws, sync, docSync, canAsk, asking, onAsk }: Props) {
+export function ProveMemory({ ws, sync, docSync, canAsk, asking, onAsk, blocker }: Props) {
   const result = useMemo(() => buildProof(ws, sync), [ws, sync]);
   const [loadedAt] = useState(() => new Date().toISOString());
 
@@ -59,6 +72,7 @@ export function ProveMemory({ ws, sync, docSync, canAsk, asking, onAsk }: Props)
           canAsk={canAsk}
           asking={asking}
           onAsk={onAsk}
+          blocker={blocker}
         />
       ) : (
         <div className="p-4 sm:p-6" data-testid="prove-unavailable">
@@ -134,6 +148,7 @@ function Body({
   canAsk,
   asking,
   onAsk,
+  blocker,
 }: { proof: Proof } & Omit<Props, "ws">) {
   const { teacher, target, teacherDecisions, before, after, cited, contrast, remote } = proof;
   const latest = teacherDecisions[teacherDecisions.length - 1];
@@ -403,12 +418,22 @@ function Body({
                   ? "Ask Hindsight again"
                   : `Ask Hindsight about ${PROOF.TARGET}`}
             </button>
-            {!canAsk && !asking ? (
-              <p className="text-xs text-muted-foreground">
-                Needs cloud sync switched on and the passcode, in section B below. Nothing is sent
-                until you press this.
-              </p>
+            {!canAsk && !asking && blocker ? (
+              <div className="border-2 border-foreground p-2 text-xs" data-testid="ask-next-step">
+                <p>
+                  <span className="label-mono font-semibold">Next step · </span>
+                  {blocker.text}
+                </p>
+                <button
+                  type="button"
+                  className="mt-1.5 font-semibold underline underline-offset-2"
+                  onClick={() => goTo(blocker.targetId)}
+                >
+                  {blocker.label} ↓
+                </button>
+              </div>
             ) : null}
+            <p className="text-xs text-muted-foreground">Nothing is sent until you press Ask.</p>
           </Source>
         </div>
       </div>

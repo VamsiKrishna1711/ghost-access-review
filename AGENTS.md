@@ -53,3 +53,4 @@ use the editor.
 - Key names are read only in `readHindsightConfig`: alias `Hindsight` works only without `HINDSIGHT_API_KEY` and only with `OFFICIAL_BASE_URL`. Why: never send it to a custom server. Redact upstream text before logging.
 - `getMemoryStatus` is POST, no-store, never cached. Why: a new secret must show on the next check.
 - "Prove the memory" reads only `buildProof`/`remoteProof` (`proof.ts`); demo only, never in a pilot.
+- Multi-request runs in `sync-actions.ts` use `startRun()`: check `before()` each request and `after()` each answer (opt-out, pilot, bank), and mark only documents whose hash is still live. Why: a late answer must never change newer state.

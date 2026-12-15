@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AdviceResult, Rec, RetainResult } from "@/lib/memory-contract";
+import type { AdviceResult, CheckResult, Rec, RetainResult } from "@/lib/memory-contract";
 
 import { NOW } from "./ghost-fixtures";
 
@@ -366,5 +366,277 @@ describe("real store: cloud answers and sync marks", () => {
     const state = app.store.syncStore.get();
     expect(state.bankId).toBe("bank-c");
     expect(Object.keys(state.docs)).toHaveLength(1);
+  });
+});
+
+describe("real store: runs of several requests stop when the facts change", () => {
+  const BANK = "bank-a";
+  type App = Awaited<ReturnType<typeof load>>;
+  type RetainCall = { data: { docs: { documentId: string }[] } };
+  type CheckCall = { data: { docs: { documentId: string; operationId?: string | undefined }[] } };
+
+  /** A server whose every answer waits until the test releases it. */
+  function gate<I, R>(answer: (input: I, n: number) => R) {
+    const calls: { input: I; release: () => void }[] = [];
+    const fn = vi.fn(
+      (input: I) =>
+        new Promise<R>((resolve) => {
+          const n = calls.length;
+          calls.push({ input, release: () => resolve(answer(input, n)) });
+        }),
+    );
+    const call = (n: number) => {
+      const c = calls[n];
+      if (!c) throw new Error(`request ${n} was never made`);
+      return c;
+    };
+    return { fn, call };
+  }
+  const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+  const accepted = (bankId = BANK) =>
+    gate<RetainCall, RetainResult>(({ data }, n) => ({
+      ok: true,
+      bankId,
+      accepted: data.docs.map((d) => d.documentId),
+      operationId: `op-${n}`,
+      async: true,
+    }));
+  const confirmed = (bankId = BANK) =>
+    gate<CheckCall, CheckResult>(({ data }) => ({
+      ok: true,
+      bankId,
+      docs: data.docs.map((d) => ({
+        documentId: d.documentId,
+        state: "confirmed" as const,
+        memoryUnits: 2,
+      })),
+    }));
+  const marks = (app: App) => app.store.syncStore.get().docs;
+  const count = (app: App, status: string) =>
+    Object.values(marks(app)).filter((d) => d.status === status).length;
+
+  async function optIn() {
+    const app = await load();
+    app.store.setSyncEnabled(true);
+    // Grow the ledger until it needs more than one batch of each kind (25 to send, 40 to check).
+    for (const r of app.ws().rows) {
+      if (app.actions.currentDocs().length > 40) break;
+      if (r.c.status !== "open") continue;
+      const res = app.store.recordDecision(
+        r,
+        { decision: "escalate", rationale: "Owner should decide." },
+        new Date(),
+      );
+      expect(res.ok).toBe(true);
+    }
+    const total = app.actions.currentDocs().length;
+    expect(total).toBeGreaterThan(40);
+    return { app, total };
+  }
+  /** Everything sent and accepted, so every document is waiting for an indexing check. */
+  async function allPending() {
+    const { app, total } = await optIn();
+    await app.actions.syncAllWith(async ({ data }) => ({
+      ok: true,
+      bankId: BANK,
+      accepted: data.docs.map((d) => d.documentId),
+      operationId: "op-1",
+      async: true,
+    }));
+    expect(count(app, "pending")).toBe(total);
+    return { app, total };
+  }
+
+  it("a full multi-batch sync with slow answers still marks every document", async () => {
+    const { app, total } = await optIn();
+    const server = accepted();
+    const done = app.actions.syncAllWith(server.fn);
+    for (let n = 0; n * 25 < total; n++) {
+      await tick();
+      expect(server.fn).toHaveBeenCalledTimes(n + 1); // strictly one batch at a time
+      server.call(n).release();
+    }
+    expect(await done).toBeNull();
+    expect(count(app, "pending")).toBe(total);
+    expect(app.store.syncStore.get().bankId).toBe(BANK);
+  });
+
+  it("opting out during batch 1 sends no batch 2 and discards the late answer", async () => {
+    const { app } = await optIn();
+    const server = accepted();
+    const done = app.actions.syncAllWith(server.fn);
+    await tick();
+    app.store.setSyncEnabled(false);
+    server.call(0).release();
+    const res = await done;
+    expect(res?.code).toBe("stale");
+    expect(res?.message).toMatch(/switched off/);
+    expect(server.fn).toHaveBeenCalledTimes(1);
+    expect(marks(app)).toEqual({});
+    expect(app.store.syncStore.get().lastError).toBeNull();
+  });
+
+  it("opting out and straight back in still ends the old run", async () => {
+    const { app } = await optIn();
+    const server = accepted();
+    const done = app.actions.syncAllWith(server.fn);
+    await tick();
+    app.store.setSyncEnabled(false);
+    app.store.setSyncEnabled(true);
+    server.call(0).release();
+    expect((await done)?.code).toBe("stale");
+    expect(server.fn).toHaveBeenCalledTimes(1);
+    expect(marks(app)).toEqual({});
+  });
+
+  it("a late failure after opting out leaves no error marks", async () => {
+    const { app } = await optIn();
+    const server = gate<RetainCall, RetainResult>(() => ({
+      ok: false,
+      code: "upstream_error",
+      message: "boom",
+    }));
+    const done = app.actions.syncAllWith(server.fn);
+    await tick();
+    app.store.setSyncEnabled(false);
+    server.call(0).release();
+    expect((await done)?.code).toBe("stale");
+    expect(marks(app)).toEqual({});
+    expect(app.store.syncStore.get().lastError).toBeNull();
+  });
+
+  it("opening a pilot during batch 1 stops the run", async () => {
+    const { app } = await optIn();
+    const server = accepted();
+    const done = app.actions.syncAllWith(server.fn);
+    await tick();
+    const first = app.store.getLedger().events[0];
+    if (!first) throw new Error("empty seed");
+    const applied = app.store.applyPilot([first], {
+      kind: "csv",
+      fileName: "synthetic.csv",
+      importedAt: NOW.toISOString(),
+      grants: 1,
+    });
+    expect(applied.ok).toBe(true);
+    expect(app.store.getMode()).toBe("pilot");
+    server.call(0).release();
+    const res = await done;
+    expect(res?.code).toBe("stale");
+    expect(res?.message).toMatch(/pilot/i);
+    expect(server.fn).toHaveBeenCalledTimes(1);
+    expect(marks(app)).toEqual({});
+  });
+
+  it("replacing the ledger during batch 1 marks nothing from the old one and sends none of it", async () => {
+    const { app } = await optIn();
+    const server = accepted();
+    const done = app.actions.syncAllWith(server.fn);
+    await tick();
+    const keep = app.store.getLedger().events.slice(0, 1);
+    app.store.replaceLedger(keep);
+    const live = new Set(app.actions.currentDocs().map((d) => d.documentId));
+    server.call(0).release();
+    const res = await done;
+    expect(res?.code).toBe("stale");
+    expect(res?.message).toMatch(/ledger changed/i);
+    expect(server.fn).toHaveBeenCalledTimes(1);
+    // Only a document that is still in the ledger, unchanged, may carry a mark.
+    for (const id of Object.keys(marks(app))) expect(live.has(id)).toBe(true);
+    expect(Object.keys(marks(app)).length).toBeLessThanOrEqual(live.size);
+  });
+
+  it("a bank switched here during batch 1 voids the late answer and stops the run", async () => {
+    const { app } = await optIn();
+    const server = accepted(BANK);
+    const done = app.actions.syncAllWith(server.fn);
+    await tick();
+    app.store.updateSync((s) => app.fresh.reconcileBank(s, "bank-b"));
+    server.call(0).release();
+    const res = await done;
+    expect(res?.code).toBe("stale");
+    expect(res?.message).toMatch(/bank/);
+    expect(server.fn).toHaveBeenCalledTimes(1);
+    expect(app.store.syncStore.get().bankId).toBe("bank-b");
+    expect(marks(app)).toEqual({});
+  });
+
+  it("a bank switched between batches stops before the next request", async () => {
+    const { app } = await optIn();
+    const server = accepted(BANK);
+    const done = app.actions.syncAllWith(server.fn);
+    await tick();
+    server.call(0).release();
+    await tick();
+    expect(server.fn).toHaveBeenCalledTimes(2);
+    app.store.updateSync((s) => app.fresh.reconcileBank(s, "bank-b"));
+    server.call(1).release();
+    expect((await done)?.code).toBe("stale");
+    expect(server.fn).toHaveBeenCalledTimes(2);
+    expect(marks(app)).toEqual({});
+  });
+
+  it("indexing checks confirm every document across chunks when nothing changes", async () => {
+    const { app, total } = await allPending();
+    const server = confirmed();
+    const done = app.actions.refreshPendingWith(server.fn);
+    await tick();
+    server.call(0).release();
+    await tick();
+    expect(server.fn).toHaveBeenCalledTimes(2);
+    for (let n = 1; n * 40 < total; n++) {
+      server.call(n).release();
+      await tick();
+    }
+    expect(await done).toBeNull();
+    expect(count(app, "confirmed")).toBe(total);
+  });
+
+  it("opting out during an indexing check confirms nothing and asks no further", async () => {
+    const { app, total } = await allPending();
+    const server = confirmed();
+    const done = app.actions.refreshPendingWith(server.fn);
+    await tick();
+    app.store.setSyncEnabled(false);
+    server.call(0).release();
+    expect((await done)?.code).toBe("stale");
+    expect(server.fn).toHaveBeenCalledTimes(1);
+    expect(count(app, "confirmed")).toBe(0);
+    expect(count(app, "pending")).toBe(total);
+  });
+
+  it("a late indexing answer never confirms a document re-sent to another bank meanwhile", async () => {
+    const { app, total } = await allPending();
+    const server = confirmed(BANK);
+    const done = app.actions.refreshPendingWith(server.fn);
+    await tick();
+    // Meanwhile: the bank changes and the same documents are sent to the new one.
+    app.store.updateSync((s) => app.fresh.reconcileBank(s, "bank-b"));
+    await app.actions.syncAllWith(async ({ data }) => ({
+      ok: true,
+      bankId: "bank-b",
+      accepted: data.docs.map((d) => d.documentId),
+      operationId: "op-b",
+      async: true,
+    }));
+    server.call(0).release();
+    expect((await done)?.code).toBe("stale");
+    expect(server.fn).toHaveBeenCalledTimes(1);
+    expect(count(app, "confirmed")).toBe(0);
+    expect(count(app, "pending")).toBe(total);
+    expect(app.store.syncStore.get().bankId).toBe("bank-b");
+  });
+
+  it("replacing the ledger during an indexing check confirms nothing that is gone", async () => {
+    const { app } = await allPending();
+    const server = confirmed();
+    const done = app.actions.refreshPendingWith(server.fn);
+    await tick();
+    app.store.replaceLedger(app.store.getLedger().events.slice(0, 1));
+    const live = new Set(app.actions.currentDocs().map((d) => d.documentId));
+    server.call(0).release();
+    await done;
+    expect(server.fn).toHaveBeenCalledTimes(1);
+    for (const id of Object.keys(marks(app))) expect(live.has(id)).toBe(true);
   });
 });

@@ -2,9 +2,10 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { toast } from "sonner";
 
-import { ProveMemory } from "@/components/ghost/ProveMemory";
+import { ProveMemory, type AskBlocker } from "@/components/ghost/ProveMemory";
 import { RecLabel, SectionTitle, SyncBadge, Tag, fmtDay } from "@/components/ghost/bits";
 import { MAX_CHECKS, useDocSync, useMemoryStatus, useMemorySync } from "@/hooks/use-memory-sync";
+import { freshAdvice } from "@/lib/ghost/freshness";
 import { buildMemoryDocs } from "@/lib/ghost/memory-docs";
 import { SIGNAL_LABELS, type SignalCode } from "@/lib/ghost/risk";
 import {
@@ -59,6 +60,39 @@ function Memory() {
   const affected = ws.queue.filter((r) => r.m.matches.length > 0);
   const ready = Boolean(status.data?.hindsightConfigured && status.data.guardConfigured);
   const canCall = sync.enabled && ready && passcode.length > 0 && busy === null;
+
+  // The one thing standing between the reviewer and a live call, in the order it must be fixed.
+  const blocker: AskBlocker | null = status.isPending
+    ? null
+    : status.isError || !status.data
+      ? {
+          text: "The server could not be reached, so its settings are unknown.",
+          label: "Check the server again",
+          targetId: "cloud-check",
+        }
+      : !ready
+        ? {
+            text: "The server is missing a setting. Only you can add it, in Project Settings → Secrets.",
+            label: "See what is missing",
+            targetId: "cloud-check",
+          }
+        : !sync.enabled
+          ? {
+              text: "Cloud sync is off. Nothing can be asked until you switch it on.",
+              label: "Go to the opt-in switch",
+              targetId: "cloud-opt-in",
+            }
+          : !passcode
+            ? {
+                text: "The sync passcode is not entered in this tab.",
+                label: "Enter the passcode",
+                targetId: "cloud-passcode",
+              }
+            : null;
+  // Proof of a real answer: a document Hindsight accepted, or a current AI answer, for this bank.
+  const accepted = tally.pending + tally.confirmed;
+  const answered = ws.rows.filter((r) => freshAdvice(sync, r, ws.fingerprint) !== null).length;
+  const liveProof = accepted + answered > 0;
 
   const st = status.data;
   const settings: { name: string; ok: boolean; note: string }[] = st
@@ -116,6 +150,7 @@ function Memory() {
           docSync={docSync}
           canAsk={canCall}
           asking={busy === "advice"}
+          blocker={blocker}
           onAsk={(id) =>
             void run(() => askAdvice(id), `Hindsight answered for ${id}. See source D.`)
           }
@@ -251,6 +286,7 @@ function Memory() {
                     </p>
                     <button
                       type="button"
+                      id="cloud-check"
                       className="gbtn gbtn-sm mt-2"
                       onClick={() => void status.refetch()}
                     >
@@ -322,8 +358,35 @@ function Memory() {
                       Answered by the running server · {fmtDay(status.data.checkedAt)}{" "}
                       {status.data.checkedAt.slice(11, 23)} UTC
                     </p>
+                    <div
+                      className="mt-3 border-2 border-foreground p-2 text-xs"
+                      data-testid="cloud-proof"
+                    >
+                      {liveProof ? (
+                        <>
+                          <Tag solid>Live response received</Tag>
+                          <p className="mt-1.5">
+                            Hindsight itself has answered in this browser: {accepted} document
+                            {accepted === 1 ? "" : "s"} accepted, {answered} current AI answer
+                            {answered === 1 ? "" : "s"}, bank {sync.bankId ?? "unknown"}.
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <Tag className="border-dashed">
+                            {ready ? "Settings detected" : "Settings incomplete"}
+                          </Tag>
+                          <p className="mt-1.5">
+                            {ready
+                              ? "The names are present on the server. That is all this shows: no call to Hindsight has succeeded from this browser yet, so the key itself is unproven until a Sync or Ask works."
+                              : "No call to Hindsight is possible yet, and none has succeeded from this browser."}
+                          </p>
+                        </>
+                      )}
+                    </div>
                     <button
                       type="button"
+                      id="cloud-check"
                       className="gbtn gbtn-sm mt-3"
                       disabled={status.isFetching}
                       onClick={() => void status.refetch()}
@@ -342,6 +405,7 @@ function Memory() {
                 <label className="mt-2 grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
                   <input
                     type="checkbox"
+                    id="cloud-opt-in"
                     className="mt-0.5 size-6 cursor-pointer appearance-none border-[3px] border-foreground bg-background checked:bg-foreground disabled:cursor-not-allowed disabled:opacity-40"
                     checked={sync.enabled}
                     disabled={!ready && !sync.enabled}
@@ -360,6 +424,7 @@ function Memory() {
                   <span className="label-mono mb-1 block font-semibold">Sync passcode</span>
                   <input
                     type="password"
+                    id="cloud-passcode"
                     autoComplete="off"
                     className="gfield"
                     value={passcode}

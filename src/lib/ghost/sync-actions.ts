@@ -76,28 +76,94 @@ const patchDocs = (patch: Record<string, DocSync>, lastError: string | null) =>
 const adoptBank = (bankId: string) => updateSync((s) => reconcileBank(s, bankId));
 
 /**
+ * Counts every time sync is seen switched off. A run that started under an earlier count has
+ * been opted out of, even if sync was switched back on before its answer arrived.
+ */
+let optOuts = 0;
+syncStore.subscribe(() => {
+  if (!syncStore.get().enabled) optOuts++;
+});
+
+const HALT_OFF =
+  "Cloud sync was switched off while a request was running. Nothing more was sent and the late answer was discarded.";
+const HALT_PILOT =
+  "A pilot workspace was opened while a request was running. Nothing more was sent and the late answer was discarded.";
+const HALT_BANK =
+  "The memory bank changed while a request was running. Nothing more was sent and the late answer was discarded. Run it again for the new bank.";
+const HALT_LEDGER =
+  "The ledger changed while documents were being sent. Documents that no longer exist were skipped. Press Sync again.";
+
+/**
+ * One guard per multi-request run. Asked before every request and after every answer: it
+ * reports why the run must stop (pilot opened, opted out, or the bank was changed elsewhere).
+ */
+function startRun() {
+  const epoch = optOuts;
+  let bank = syncStore.get().bankId;
+  const halted = (): Failure | null => {
+    if (getMode() === "pilot") return stale(HALT_PILOT);
+    if (!syncStore.get().enabled || epoch !== optOuts) return stale(HALT_OFF);
+    return null;
+  };
+  return {
+    /** Before a request: also stops when the bank is no longer the one this run works for. */
+    before: (): Failure | null =>
+      halted() ?? (syncStore.get().bankId !== bank ? stale(HALT_BANK) : null),
+    /**
+     * After an answer from `answered`. A bank the server itself reports is adopted (that voids
+     * old marks); a bank changed here meanwhile, to something else, makes the answer stale.
+     */
+    after: (answered: string | null): Failure | null => {
+      const stop = halted();
+      if (stop) return stop;
+      const cur = syncStore.get().bankId;
+      if (cur !== bank && cur !== answered) return stale(HALT_BANK);
+      if (answered !== null) {
+        adoptBank(answered);
+        bank = answered;
+      }
+      return null;
+    },
+  };
+}
+
+const liveHashes = () => new Map(currentDocs().map((d) => [d.documentId, docHash(d)]));
+
+/**
  * Sends documents that are new, changed since they were last sent, or failed.
  * Unchanged documents already accepted by the current bank are not sent again.
+ * Every batch re-checks opt-in, workspace, bank and ledger; a late answer changes nothing.
  */
 export async function syncAllWith(retain: RetainFn): Promise<Failure | null> {
   if (getMode() === "pilot") return PILOT;
   const s = syncStore.get();
   if (!s.enabled) return OFF;
+  const run = startRun();
   const todo = currentDocs().filter((d) => {
     const st = docSyncFor(s, d);
     return !st || st.status === "error";
   });
+  let skipped = false;
   for (let i = 0; i < todo.length; i += 25) {
-    if (getMode() === "pilot") return PILOT;
-    const batch = todo.slice(i, i + 25);
+    const stop = run.before();
+    if (stop) return stop;
+    // Only documents that are still in the ledger, unchanged, are sent.
+    const live = liveHashes();
+    const slice = todo.slice(i, i + 25);
+    const batch = slice.filter((d) => live.get(d.documentId) === docHash(d));
+    if (batch.length < slice.length) skipped = true;
+    if (batch.length === 0) continue;
     const hashes = new Map(batch.map((d) => [d.documentId, docHash(d)]));
     const res = await retain({ data: { docs: batch }, headers: headers() }).catch(fail);
+    const late = run.after(res.ok ? res.bankId : null);
+    if (late) return late;
+    // The ledger may have been replaced while waiting: mark only what is still the same.
+    const now = liveHashes();
     const patch: Record<string, DocSync> = {};
     if (res.ok) {
-      adoptBank(res.bankId);
       for (const id of res.accepted) {
         const hash = hashes.get(id);
-        if (!hash) continue;
+        if (!hash || now.get(id) !== hash) continue;
         const d: DocSync = { status: "pending", hash, checks: 0, updatedAt: stamp() };
         if (res.operationId) d.operationId = res.operationId;
         patch[id] = d;
@@ -105,12 +171,13 @@ export async function syncAllWith(retain: RetainFn): Promise<Failure | null> {
       patchDocs(patch, null);
     } else {
       for (const [id, hash] of hashes)
-        patch[id] = { status: "error", hash, error: res.message, checks: 0, updatedAt: stamp() };
+        if (now.get(id) === hash)
+          patch[id] = { status: "error", hash, error: res.message, checks: 0, updatedAt: stamp() };
       patchDocs(patch, res.message);
       return res;
     }
   }
-  return null;
+  return skipped ? stale(HALT_LEDGER) : null;
 }
 
 /** Asks Hindsight whether pending documents are indexed yet. */
@@ -118,16 +185,31 @@ export async function refreshPendingWith(check: CheckFn, force = false): Promise
   if (getMode() === "pilot") return PILOT;
   const s = syncStore.get();
   if (!s.enabled) return null;
+  const run = startRun();
   const pending = currentDocs().flatMap((d) => {
     const st = docSyncFor(s, d);
     return st && st.status === "pending" && (force || st.checks < MAX_CHECKS)
       ? [{ documentId: d.documentId, st }]
       : [];
   });
+  /** The mark we are asking about is still the one on record, for a document still in the ledger. */
+  const same = (id: string, st: DocSync, live: Map<string, string>) => {
+    const cur = syncStore.get().docs[id];
+    return (
+      cur !== undefined &&
+      cur.status === "pending" &&
+      cur.hash === st.hash &&
+      cur.operationId === st.operationId &&
+      live.get(id) === st.hash
+    );
+  };
   for (let i = 0; i < pending.length; i += 40) {
-    if (getMode() === "pilot") return PILOT;
-    const chunk = pending.slice(i, i + 40);
-    const sent = new Map(chunk.map((p) => [p.documentId, p.st.hash]));
+    const stop = run.before();
+    if (stop) return stop;
+    const live = liveHashes();
+    const chunk = pending.slice(i, i + 40).filter((p) => same(p.documentId, p.st, live));
+    if (chunk.length === 0) continue;
+    const sent = new Map(chunk.map((p) => [p.documentId, p.st]));
     const res = await check({
       data: {
         docs: chunk.map(({ documentId, st }) =>
@@ -136,16 +218,19 @@ export async function refreshPendingWith(check: CheckFn, force = false): Promise
       },
       headers: headers(),
     }).catch(fail);
+    const late = run.after(res.ok ? res.bankId : null);
+    if (late) return late;
     if (!res.ok) {
       syncStore.update((x) => ({ ...x, lastError: res.message }));
       return res;
     }
-    adoptBank(res.bankId);
+    const now = liveHashes();
     const patch: Record<string, DocSync> = {};
     for (const r of res.docs) {
+      const asked = sent.get(r.documentId);
       const prev = syncStore.get().docs[r.documentId];
       // Late answer about content that has since changed or a bank we left: ignore it.
-      if (!prev || prev.hash !== sent.get(r.documentId)) continue;
+      if (!asked || !prev || !same(r.documentId, asked, now)) continue;
       const next: DocSync = {
         status: r.state === "confirmed" ? "confirmed" : r.state === "failed" ? "error" : "pending",
         hash: prev.hash,
