@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useDocSync, useMemorySync } from "@/hooks/use-memory-sync";
 import { freshAdvice } from "@/lib/ghost/freshness";
+import { formatInr } from "@/lib/ghost/report";
 import { documentIdFor, eventIdFromDocumentId } from "@/lib/ghost/memory-docs";
 import { SIGNAL_LABELS } from "@/lib/ghost/risk";
 import {
@@ -151,6 +152,9 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
             ["Expiry", c.expiresAt ?? "None set"],
             ["Project", c.project ? `${c.project}${c.projectEndedAt ? " (ended)" : ""}` : "—"],
             ["Last used", c.lastUsedAt ? fmtDay(c.lastUsedAt) : "Never"],
+            ...(c.monthlySeatCostInr !== undefined
+              ? [["Seat cost / month", formatInr(c.monthlySeatCostInr)]]
+              : []),
           ].map(([k, v]) => (
             <div key={k} className="min-w-0">
               <dt className="label-mono text-muted-foreground">{k}</dt>
@@ -259,7 +263,15 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
 
         <section>
           <SectionTitle index="03">AI advice</SectionTitle>
-          {!sync.enabled ? (
+          {ws.state.source ? (
+            <div className="border-2 border-foreground bg-paper-2 p-3 text-sm">
+              <p className="font-extrabold uppercase">Pilot is local only — no AI was called.</p>
+              <p className="mt-1">
+                Everything above comes from fixed rules and the decisions recorded in this pilot.
+                Pilot data is never sent to cloud memory.
+              </p>
+            </div>
+          ) : !sync.enabled ? (
             <div className="border-2 border-foreground bg-paper-2 p-3 text-sm">
               <p className="font-extrabold uppercase">Deterministic mode — no AI was called.</p>
               <p className="mt-1">

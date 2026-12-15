@@ -124,9 +124,50 @@ For local dev, put the same four variables in your shell environment before `bun
 8. **History → Export JSON**, then Settings → Import the same file, then Reset with confirmation.
 9. **Settings → Review date** +30 days: the 9-day grant and the live exception both tip into hard expiry.
 
+## Paid pilot: review your own CSV
+
+A pilot reviews a real access list with the same rules as the demo. It runs entirely in the browser.
+
+1. Open **Review a CSV** (button on the home page and above the queue) and press **Download CSV template**.
+2. Fill one row per grant. First row must be these exact headings:
+
+   | Heading                 | Needed   | Format                                                          | Example            |
+   | ----------------------- | -------- | --------------------------------------------------------------- | ------------------ |
+   | `grant_id`              | required | stable id, 2–40 letters, digits, `-` or `_`, unique in the file | `GR-0001`          |
+   | `person_id`             | required | stable id of the person, up to 40 characters                    | `E-1042`           |
+   | `display_name`          | required | one name per `person_id`, up to 80 characters                   | `Meera Rao`        |
+   | `resource`              | required | system or licence, up to 80 characters                          | `figma-design-org` |
+   | `privilege`             | required | `read`, `write`, `admin` or `owner`                             | `admin`            |
+   | `granted_on`            | required | `YYYY-MM-DD`, not in the future                                 | `2025-01-15`       |
+   | `expires_on`            | optional | `YYYY-MM-DD`, not before `granted_on`                           | `2025-12-31`       |
+   | `last_used_on`          | optional | `YYYY-MM-DD`, between `granted_on` and today                    | `2025-06-02`       |
+   | `monthly_seat_cost_inr` | optional | rupees per month, digits only, up to 2 decimals                 | `1250.00`          |
+
+   ```csv
+   grant_id,person_id,display_name,resource,privilege,granted_on,expires_on,last_used_on,monthly_seat_cost_inr
+   GR-0001,E-1042,"Rao, Meera",figma-design-org,admin,2025-01-15,2025-12-31,2025-06-02,1250.00
+   GR-0002,E-1077,Arjun Nair,aws-prod-console,owner,2024-08-01,,2025-07-20,
+   ```
+
+   Dates are `YYYY-MM-DD` only; `31/03/2026` is rejected because it can be read two ways. A value with a comma goes in double quotes. Save as "CSV UTF-8". Limits: 1,000 rows, 512 kB. Extra columns are ignored and listed.
+
+3. **Choose CSV file.** A file with any bad row is rejected in full, with row numbers (duplicate ids, invalid dates, missing values, bad amounts). A good file shows a preview of the real findings; nothing is stored yet.
+4. **Apply and open review.** The pilot replaces what is on screen; the demo ledger and its decisions are kept untouched and come back with **Back to demo**. Replacing an existing pilot needs an explicit tick.
+5. Review each finding and record a decision with a rationale, as in the demo.
+6. Open **Report**: **Print / save as PDF** (browser print window, A4 landscape) and **Download results CSV** (one row per grant, safe to open in a spreadsheet).
+7. When the pilot ends, **Delete pilot data…** on the Review a CSV page.
+
+What to tell the customer, plainly:
+
+- Pilot data is kept in this browser's local storage only, under its own key. It is never sent to a server, to Hindsight or to an AI, and the cloud memory controls are disabled while a pilot is on screen. Clearing site data deletes it.
+- The pilot does not use the demo's past decisions. It learns only from decisions recorded in the pilot.
+- No access is changed anywhere. "Recommend removal" is a recommendation for the system owner.
+- The snapshot has no team, project or reason columns, so role-transfer and project-ended rules do not fire unless such events are added by hand with **Add event**. Expiry, dormancy and privilege rules apply.
+- **Potential monthly licence savings** is a subtotal of `monthly_seat_cost_inr` for seats with a standing "Recommend removal" decision. A seat is one person on one resource, counted once at the highest listed cost, and only when every grant that person holds on it is recommended for removal. Unpriced grants add ₹0. It is never a realized saving; contract terms and notice periods are not considered.
+
 ## Tests
 
-`bunx vitest run` — 108 tests in `src/test/`:
+`bunx vitest run` — 159 tests in `src/test/`:
 
 - `risk.test.ts` — determinism, every scenario's level, expiry-day boundaries, exception lapse, no mutation.
 - `learning.test.ts` — a decision changes a similar case, does not leak to unrelated ones, never overrides a hard expiry, reopen keeps audit history.
@@ -134,6 +175,8 @@ For local dev, put the same four variables in your shell environment before `bun
 - `memory-api.test.ts` — guard fails closed, wrong passcode never reaches Hindsight, exact request shapes for bank/retain/status/recall/reflect, retry policy, server-side hard-expiry override, API key never in any response.
 - `freshness.test.ts` — cached AI advice is shown only for the exact ledger, review date and bank it was made for; never a non-removal answer against a hard expiry; sync marks count only for the bank and content that was sent.
 - `store.integration.test.ts` — real store, projection and browser storage: GA-1002 decision → GA-1011 precedent → reload → hard expiry; refused and unreadable saves; late cloud answers discarded; only new or changed documents are sent.
+- `pilot-csv.test.ts` — quoted CSV reading, limits, every invalid-row message, the template, spreadsheet-safe writing.
+- `pilot.integration.test.ts` — real store: CSV → preview → risk → decision → report; savings arithmetic to the paisa; results CSV; pilot kept apart from the demo, its storage and cloud memory.
 
 The Hindsight tests use a mocked `fetch` built from the Hindsight OpenAPI document. They prove the contract, not a live account.
 
@@ -169,5 +212,7 @@ The app itself is unpublished. Publishing is a separate, deliberate step.
 - If the browser refuses to store the ledger, a warning stays on screen with a JSON export; the unsaved work is lost on reload unless exported. Only ledger saves are watched, not the small sync-status record.
 - Sync marks saved by an earlier version carry no bank or content hash and are dropped once, so those documents are sent again (same ids, no duplicates).
 - A tab left open notices a new UTC day within about 20 seconds, not at the exact second.
+- Pilot: one snapshot at a time, 1,000 rows, loaded once; there is no re-import that merges a newer snapshot into existing decisions. Seat costs are taken from the file as given.
+- The printed report was checked in headless Chromium only; other browsers' print layouts were not checked.
 - Local similarity is a simple, explainable score, not a learned model.
 - The 3D scene needs WebGL; without it a static pixel ghost with the same clickable cases is shown.

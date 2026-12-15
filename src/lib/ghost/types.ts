@@ -57,6 +57,8 @@ export const eventSchema = z.discriminatedUnion("type", [
       reason: text(300),
       expiresAt: day.optional(),
       project: text(80).optional(),
+      /** Recurring monthly cost of this seat in rupees, as stated by the data owner. */
+      monthlySeatCostInr: z.number().min(0).max(99_999_999).optional(),
     }),
   }),
   z.object({

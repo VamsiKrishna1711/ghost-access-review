@@ -127,6 +127,18 @@ function createStore<T>(
       persist();
       notify();
     },
+    /** Removes the saved copy and returns to the empty state. */
+    clear: () => {
+      state = load(null, () => {});
+      held = null;
+      try {
+        storage().removeItem(key);
+        health = HEALTHY;
+      } catch {
+        health = { unsaved: true, reason: "write_failed" };
+      }
+      notify();
+    },
   };
 }
 
@@ -137,7 +149,10 @@ export type LedgerState = {
   reviewer: string;
   /** Optional review date override (YYYY-MM-DD) for demos; null means today. */
   asOf: string | null;
+  /** Present only on the pilot ledger: the uploaded file it was built from. */
+  source?: PilotSource;
 };
+export type PilotSource = { kind: "csv"; fileName: string; importedAt: string; grants: number };
 
 const freshLedger = (): LedgerState => ({
   version: 1,
@@ -146,22 +161,45 @@ const freshLedger = (): LedgerState => ({
   asOf: null,
 });
 
-const ledgerStore = createStore<LedgerState>(
+/** Reads a saved ledger; null when it is not one. */
+function readLedgerState(raw: unknown): LedgerState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Partial<LedgerState>;
+  if (r.version !== 1 || !Array.isArray(r.events)) return null;
+  const v = validateEvents(r.events);
+  if (!v.ok || v.events.length === 0) return null;
+  const out: LedgerState = {
+    version: 1,
+    events: v.events,
+    reviewer: typeof r.reviewer === "string" && r.reviewer.trim() ? r.reviewer : "reviewer",
+    asOf: typeof r.asOf === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.asOf) ? r.asOf : null,
+  };
+  const src = r.source as Partial<PilotSource> | undefined;
+  if (
+    src &&
+    typeof src === "object" &&
+    src.kind === "csv" &&
+    typeof src.fileName === "string" &&
+    typeof src.importedAt === "string" &&
+    typeof src.grants === "number"
+  )
+    out.source = {
+      kind: "csv",
+      fileName: src.fileName,
+      importedAt: src.importedAt,
+      grants: src.grants,
+    };
+  return out;
+}
+
+/** The synthetic demo ledger. Never holds uploaded data. */
+const demoStore = createStore<LedgerState>(
   "ghost-access.ledger.v1",
   (raw, reject) => {
-    if (raw && typeof raw === "object") {
-      const r = raw as Partial<LedgerState>;
-      if (r.version === 1 && Array.isArray(r.events)) {
-        const v = validateEvents(r.events);
-        if (v.ok && v.events.length) {
-          return {
-            version: 1,
-            events: v.events,
-            reviewer: typeof r.reviewer === "string" && r.reviewer.trim() ? r.reviewer : "reviewer",
-            asOf: typeof r.asOf === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.asOf) ? r.asOf : null,
-          };
-        }
-      }
+    const s = readLedgerState(raw);
+    if (s) {
+      const { source: _never, ...demo } = s;
+      return demo;
     }
     // Saved data exists but is not a valid ledger: show the demo, leave the saved copy alone.
     if (raw !== null) reject();
@@ -170,6 +208,100 @@ const ledgerStore = createStore<LedgerState>(
   () => window.localStorage,
   { protect: true },
 );
+
+// ── Pilot: an uploaded access snapshot, kept apart from the demo ───────────
+const emptyPilot = (): LedgerState => ({
+  version: 1,
+  events: [],
+  reviewer: "reviewer",
+  asOf: null,
+});
+
+/**
+ * The pilot ledger has its own storage key. It lives in this browser's local storage only:
+ * it is never sent to a server and never reaches cloud sync.
+ */
+const pilotStore = createStore<LedgerState>(
+  "ghost-access.pilot.v1",
+  (raw, reject) => {
+    const s = readLedgerState(raw);
+    if (s?.source) return s;
+    if (raw !== null) reject();
+    return emptyPilot();
+  },
+  () => window.localStorage,
+  { protect: true },
+);
+
+export type Mode = "demo" | "pilot";
+const modeStore = createStore<Mode>(
+  "ghost-access.workspace.v1",
+  (raw) => (raw === "pilot" ? "pilot" : "demo"),
+  () => window.localStorage,
+);
+
+const activeStore = () =>
+  modeStore.get() === "pilot" && pilotStore.get().events.length > 0 ? pilotStore : demoStore;
+
+/** Which ledger is on screen. Pilot only while one exists and was chosen. */
+export const getMode = (): Mode => (activeStore() === pilotStore ? "pilot" : "demo");
+
+/** Everything below reads and writes whichever ledger is on screen, and only that one. */
+const ledgerStore = {
+  get: () => activeStore().get(),
+  getServer: demoStore.getServer,
+  set: (next: LedgerState) => activeStore().set(next),
+  update: (fn: (s: LedgerState) => LedgerState) => activeStore().update(fn),
+  subscribe: (l: () => void) => {
+    const off = [demoStore.subscribe(l), pilotStore.subscribe(l), modeStore.subscribe(l)];
+    return () => off.forEach((f) => f());
+  },
+  health: () => activeStore().health(),
+  retry: () => activeStore().retry(),
+  heldText: () => activeStore().heldText(),
+  release: () => activeStore().release(),
+};
+
+export function useMode(): Mode {
+  return useSyncExternalStore(ledgerStore.subscribe, getMode, () => "demo" as const);
+}
+/** The pilot ledger whether or not it is on screen; `events` is empty when there is none. */
+export function usePilotLedger(): LedgerState {
+  return useSyncExternalStore(pilotStore.subscribe, pilotStore.get, pilotStore.getServer);
+}
+export const getPilotLedger = () => pilotStore.get();
+export const getDemoLedger = () => demoStore.get();
+
+/**
+ * Makes an uploaded snapshot the pilot ledger and shows it. The demo ledger is not touched.
+ * An existing pilot is only replaced when `replace` is passed, i.e. after the user confirmed.
+ */
+export function applyPilot(
+  events: readonly unknown[],
+  source: PilotSource,
+  opts: { replace?: boolean } = {},
+): { ok: true } | { ok: false; errors: string[] } {
+  if ((pilotStore.get().events.length > 0 || pilotStore.heldText() !== null) && !opts.replace)
+    return {
+      ok: false,
+      errors: ["A pilot already exists in this browser. Confirm that it should be replaced."],
+    };
+  const v = validateEvents(events);
+  if (!v.ok) return v;
+  if (v.events.length === 0) return { ok: false, errors: ["The snapshot has no grants."] };
+  pilotStore.set({ version: 1, events: v.events, reviewer: "reviewer", asOf: null, source });
+  modeStore.set("pilot");
+  return { ok: true };
+}
+/** Switches what is on screen. Neither ledger is changed. */
+export function showWorkspace(mode: Mode) {
+  modeStore.set(mode);
+}
+/** Deletes the pilot ledger from this browser and returns to the demo. */
+export function deletePilot() {
+  pilotStore.clear();
+  modeStore.set("demo");
+}
 
 export type CaseRow = { c: AccessCase; a: Assessment; m: MemoryRecommendation };
 export type Workspace = {
@@ -327,11 +459,12 @@ export function eventTime(s: LedgerState, now: Date): string {
   return new Date(Math.max(now.getTime(), last + 1000)).toISOString();
 }
 
+/** JSON import and reset act on the demo ledger only. The pilot is replaced only via `applyPilot`. */
 export function replaceLedger(events: LedgerEvent[]) {
-  ledgerStore.update((s) => ({ ...s, events }));
+  demoStore.update((s) => ({ ...s, events }));
 }
 export function resetLedger() {
-  ledgerStore.set(freshLedger());
+  demoStore.set(freshLedger());
 }
 export function setReviewer(name: string) {
   ledgerStore.update((s) => ({ ...s, reviewer: name.trim().slice(0, 80) || "reviewer" }));
@@ -360,7 +493,8 @@ export function updateSync(fn: (s: SyncState) => SyncState) {
  * Runs after every ledger change (new event, import, reset, review date) and on day rollover.
  */
 function reconcileSync() {
-  const s = ledgerStore.get();
+  // Cloud state belongs to the demo ledger alone; pilot changes never touch it.
+  const s = demoStore.get();
   updateSync((cur) =>
     pruneSync(cur, {
       ledger: ledgerFingerprint(s.events),
@@ -369,12 +503,24 @@ function reconcileSync() {
     }),
   );
 }
-ledgerStore.subscribe(reconcileSync);
+demoStore.subscribe(reconcileSync);
 
-export const setSyncEnabled = (enabled: boolean) => updateSync((s) => withEnabled(s, enabled));
+/** Cloud sync cannot be switched on while a pilot is on screen. */
+export const setSyncEnabled = (enabled: boolean) => {
+  if (getMode() === "pilot") return;
+  updateSync((s) => withEnabled(s, enabled));
+};
+
+/** What the UI sees. While a pilot is on screen this is always "off, nothing synced". */
+const LOCAL_ONLY: SyncState = freshSync();
+export const getSyncView = (): SyncState => (getMode() === "pilot" ? LOCAL_ONLY : syncStore.get());
+function subscribeSyncView(l: () => void) {
+  const off = [syncStore.subscribe(l), ledgerStore.subscribe(l)];
+  return () => off.forEach((f) => f());
+}
 
 export function useSyncState(): SyncState {
-  return useSyncExternalStore(syncStore.subscribe, syncStore.get, syncStore.getServer);
+  return useSyncExternalStore(subscribeSyncView, getSyncView, syncStore.getServer);
 }
 export function resetSync() {
   syncStore.set(freshSync());

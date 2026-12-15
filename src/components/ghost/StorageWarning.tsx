@@ -40,7 +40,7 @@ export function StorageWarning({ testId = "storage-warning" }: { testId?: string
             {invalid ? "Saved ledger unreadable — not saving. " : "Not saved. "}
           </strong>
           {invalid
-            ? "The ledger stored in this browser could not be read, so the demo ledger is shown instead. The stored copy has not been touched, and nothing you do now is being saved."
+            ? "The ledger stored in this browser could not be read, so it is not shown. The stored copy has not been touched, and nothing you do now is being saved."
             : health.reason === "blocked"
               ? "This browser is blocking storage. The ledger exists only in this open tab and will be lost when it closes."
               : "The browser refused to store the ledger (storage full or blocked). Your latest changes exist only in this open tab."}{" "}

@@ -353,3 +353,27 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Print: the report page is the only thing meant for paper. */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+  }
+  .report-table {
+    font-size: 8.5pt;
+  }
+  .report-table thead {
+    display: table-header-group;
+  }
+  .report-table tr {
+    break-inside: avoid;
+  }
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+}

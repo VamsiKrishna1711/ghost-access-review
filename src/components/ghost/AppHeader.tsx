@@ -3,7 +3,7 @@ import { Settings } from "lucide-react";
 import { useEffect } from "react";
 
 import { MAX_CHECKS, useBankGuard, useMemorySync } from "@/hooks/use-memory-sync";
-import { getPasscode, useSyncState } from "@/lib/ghost/store";
+import { getPasscode, showWorkspace, useSyncState, useWorkspace } from "@/lib/ghost/store";
 
 import { GhostMark } from "./Logo";
 import { StorageWarning } from "./StorageWarning";
@@ -12,6 +12,7 @@ const LINKS = [
   { to: "/", label: "Review" },
   { to: "/memory", label: "Memory" },
   { to: "/history", label: "History" },
+  { to: "/report", label: "Report" },
 ] as const;
 
 /** While cloud sync is on, keep asking Hindsight whether pending documents finished indexing. */
@@ -34,8 +35,9 @@ function usePendingPoller() {
 export function AppHeader() {
   const cloud = usePendingPoller();
   useBankGuard();
+  const pilot = useWorkspace().state.source;
   return (
-    <header className="sticky top-0 z-40 border-b-[3px] border-foreground bg-background">
+    <header className="sticky top-0 z-40 border-b-[3px] border-foreground bg-background print:hidden">
       <div className="mx-auto grid max-w-[1500px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 sm:px-6 md:grid-cols-[auto_minmax(0,1fr)_auto]">
         <Link
           to="/"
@@ -56,7 +58,7 @@ export function AppHeader() {
               key={l.to}
               to={l.to}
               activeOptions={{ exact: true, includeSearch: false }}
-              className="flex-1 border-r-[3px] border-foreground px-4 py-2.5 text-center text-sm font-extrabold uppercase tracking-tight last:border-r-0 hover:bg-accent md:flex-none md:border-l-[3px] md:border-r-0 md:px-6 md:py-4 md:last:border-r-[3px]"
+              className="flex-1 border-r-[3px] border-foreground px-2 py-2.5 text-center text-sm font-extrabold uppercase tracking-tight last:border-r-0 hover:bg-accent md:flex-none md:border-l-[3px] md:border-r-0 md:px-6 md:py-4 md:last:border-r-[3px]"
               activeProps={{ className: "!bg-foreground !text-background", "aria-current": "page" }}
             >
               {l.label}
@@ -65,7 +67,7 @@ export function AppHeader() {
         </nav>
         <div className="flex items-center gap-3">
           <span className="label-mono hidden border-2 border-foreground px-1.5 py-1 lg:inline-block">
-            {cloud ? "Hindsight sync on" : "Local · deterministic"}
+            {pilot ? "Pilot · local only" : cloud ? "Hindsight sync on" : "Local · deterministic"}
           </span>
           <Link
             to="/settings"
@@ -77,6 +79,23 @@ export function AppHeader() {
           </Link>
         </div>
       </div>
+      {pilot ? (
+        <div data-testid="pilot-strip" className="border-t-[3px] border-foreground bg-paper-2">
+          <div className="mx-auto grid max-w-[1500px] grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-1.5 sm:px-6">
+            <p className="label-mono truncate font-semibold">
+              Pilot · {pilot.fileName} · {pilot.grants} grants · stored in this browser only · no
+              cloud
+            </p>
+            <button
+              type="button"
+              className="label-mono shrink-0 border-2 border-foreground bg-background px-2 py-1 font-semibold hover:bg-foreground hover:text-background"
+              onClick={() => showWorkspace("demo")}
+            >
+              Back to demo
+            </button>
+          </div>
+        </div>
+      ) : null}
       <StorageWarning />
     </header>
   );

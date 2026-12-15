@@ -46,6 +46,7 @@ export const Route = createFileRoute("/settings")({
 function SettingsPage() {
   const ws = useWorkspace();
   const sync = useSyncState();
+  const pilot = ws.state.source;
   const file = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -149,9 +150,11 @@ function SettingsPage() {
             >
               Export JSON
             </button>
-            <button type="button" className="gbtn" onClick={() => file.current?.click()}>
-              Import JSON
-            </button>
+            {pilot ? null : (
+              <button type="button" className="gbtn" onClick={() => file.current?.click()}>
+                Import JSON
+              </button>
+            )}
             <input
               ref={file}
               type="file"
@@ -161,7 +164,16 @@ function SettingsPage() {
               onChange={(e) => void onImport(e.target.files?.[0])}
             />
           </div>
-          <p className="mt-3 text-sm">
+          {pilot ? (
+            <p className="mt-3 text-sm" data-testid="settings-pilot-note">
+              The pilot ledger is on screen. It is replaced or deleted only from{" "}
+              <Link to="/pilot" className="font-semibold underline underline-offset-2">
+                Review a CSV
+              </Link>
+              . JSON import and demo reset are for the demo ledger and are hidden here.
+            </p>
+          ) : null}
+          <p className={pilot ? "hidden" : "mt-3 text-sm"}>
             Import replaces the whole ledger. Every event is checked first: shape, unique ids, known
             grants, and exception dates. A file with any error is rejected in full.
           </p>
@@ -177,7 +189,9 @@ function SettingsPage() {
             </ul>
           ) : null}
 
-          <div className="mt-10 border-[3px] border-dashed border-foreground p-4">
+          <div
+            className={pilot ? "hidden" : "mt-10 border-[3px] border-dashed border-foreground p-4"}
+          >
             <p className="text-lg font-black uppercase tracking-tight">Reset demo</p>
             <p className="mt-1 text-sm">
               Deletes every event and decision in this browser and reloads the synthetic ledger,

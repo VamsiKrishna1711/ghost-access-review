@@ -136,7 +136,7 @@ function RootComponent() {
         <main className="flex-1">
           <Outlet />
         </main>
-        <footer className="border-t-[3px] border-foreground px-4 py-3 sm:px-6">
+        <footer className="border-t-[3px] border-foreground px-4 py-3 sm:px-6 print:hidden">
           <p className="label-mono mx-auto max-w-[1500px]">
             Ghost Access advises reviewers. It never changes access in any system. Demo ledger is
             synthetic.

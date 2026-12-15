@@ -28,6 +28,7 @@ export type AccessCase = {
   grantedBy: string;
   expiresAt?: string;
   project?: string;
+  monthlySeatCostInr?: number;
   projectEndedAt?: string;
   projectEndedEventId?: string;
   transfers: { eventId: string; at: string; from: string; to: string }[];
@@ -88,6 +89,7 @@ export function buildCases(events: readonly LedgerEvent[]): AccessCase[] {
         };
         if (p.expiresAt) c.expiresAt = p.expiresAt;
         if (p.project) c.project = p.project;
+        if (p.monthlySeatCostInr !== undefined) c.monthlySeatCostInr = p.monthlySeatCostInr;
         cases.set(p.grantId, c);
         break;
       }

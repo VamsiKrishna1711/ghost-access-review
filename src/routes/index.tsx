@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { AddEventDialog } from "@/components/ghost/AddEventDialog";
@@ -134,7 +134,11 @@ function Review() {
             <p className="label-mono flex flex-wrap gap-x-3 gap-y-1">
               <span>Access review</span>
               <span>Review date {ws.now.toISOString().slice(0, 10)}</span>
-              <span>Synthetic demo ledger</span>
+              <span data-testid="ledger-label">
+                {ws.state.source
+                  ? `Pilot · ${ws.state.source.fileName} · this browser only`
+                  : "Synthetic demo ledger"}
+              </span>
             </p>
             <h1 className="display mt-5 text-[clamp(4.5rem,17vw,8.5rem)] lg:text-[clamp(6rem,10.5vw,11.5rem)]">
               Ghost
@@ -169,11 +173,16 @@ function Review() {
               <button type="button" className="gbtn" onClick={() => setAdding(true)}>
                 + Add event
               </button>
+              <Link to="/pilot" className="gbtn">
+                Review a CSV
+              </Link>
             </div>
             <p className="label-mono mt-5 text-muted-foreground">
-              {sync.enabled
-                ? "Hindsight sync on · rules still decide risk"
-                : "Deterministic mode · fixed rules · no AI called"}
+              {ws.state.source
+                ? "Pilot · local only · fixed rules · no cloud, no AI"
+                : sync.enabled
+                  ? "Hindsight sync on · rules still decide risk"
+                  : "Deterministic mode · fixed rules · no AI called"}
             </p>
           </div>
         </div>
@@ -187,9 +196,17 @@ function Review() {
           <h2 id="queue-title" className="display text-5xl sm:text-6xl">
             Review queue
           </h2>
-          <p className="label-mono">
-            {visible.length} shown · {ws.rows.length} grants in ledger
-          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p className="label-mono">
+              {visible.length} shown · {ws.rows.length} grants in ledger
+            </p>
+            <Link to="/pilot" className="gbtn gbtn-sm">
+              Review a CSV
+            </Link>
+            <Link to="/report" className="gbtn gbtn-sm">
+              Report
+            </Link>
+          </div>
         </div>
 
         <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center">

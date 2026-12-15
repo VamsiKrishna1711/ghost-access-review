@@ -12,7 +12,7 @@ import { docHash, docSyncFor, reconcileBank, type DocSync } from "./freshness";
 import { buildCases } from "./ledger";
 import { buildMemoryDocs, type MemoryDoc } from "./memory-docs";
 import { SIGNAL_LABELS } from "./risk";
-import { deriveWorkspace, getLedger, getPasscode, syncStore, updateSync } from "./store";
+import { deriveWorkspace, getLedger, getMode, getPasscode, syncStore, updateSync } from "./store";
 import type { CaseRow } from "./store";
 
 /**
@@ -37,6 +37,12 @@ const fail = (e: unknown): Failure => ({
       : "The request failed.",
 });
 const OFF: Failure = { ok: false, code: "invalid_input", message: "Cloud sync is switched off." };
+/** A pilot is local only: no cloud call is ever made while one is on screen. */
+const PILOT: Failure = {
+  ok: false,
+  code: "invalid_input",
+  message: "The pilot workspace is local only. Cloud memory is not available for it.",
+};
 const stale = (message: string): Failure => ({ ok: false, code: "stale", message });
 
 export function currentDocs(): MemoryDoc[] {
@@ -74,6 +80,7 @@ const adoptBank = (bankId: string) => updateSync((s) => reconcileBank(s, bankId)
  * Unchanged documents already accepted by the current bank are not sent again.
  */
 export async function syncAllWith(retain: RetainFn): Promise<Failure | null> {
+  if (getMode() === "pilot") return PILOT;
   const s = syncStore.get();
   if (!s.enabled) return OFF;
   const todo = currentDocs().filter((d) => {
@@ -81,6 +88,7 @@ export async function syncAllWith(retain: RetainFn): Promise<Failure | null> {
     return !st || st.status === "error";
   });
   for (let i = 0; i < todo.length; i += 25) {
+    if (getMode() === "pilot") return PILOT;
     const batch = todo.slice(i, i + 25);
     const hashes = new Map(batch.map((d) => [d.documentId, docHash(d)]));
     const res = await retain({ data: { docs: batch }, headers: headers() }).catch(fail);
@@ -107,6 +115,7 @@ export async function syncAllWith(retain: RetainFn): Promise<Failure | null> {
 
 /** Asks Hindsight whether pending documents are indexed yet. */
 export async function refreshPendingWith(check: CheckFn, force = false): Promise<Failure | null> {
+  if (getMode() === "pilot") return PILOT;
   const s = syncStore.get();
   if (!s.enabled) return null;
   const pending = currentDocs().flatMap((d) => {
@@ -116,6 +125,7 @@ export async function refreshPendingWith(check: CheckFn, force = false): Promise
       : [];
   });
   for (let i = 0; i < pending.length; i += 40) {
+    if (getMode() === "pilot") return PILOT;
     const chunk = pending.slice(i, i + 40);
     const sent = new Map(chunk.map((p) => [p.documentId, p.st.hash]));
     const res = await check({
@@ -160,6 +170,7 @@ const adviceSeq = new Map<string, number>();
  * what was sent. Anything else is discarded, never shown.
  */
 export async function askAdviceWith(advise: AdviceFn, grantId: string): Promise<Failure | null> {
+  if (getMode() === "pilot") return PILOT;
   if (!syncStore.get().enabled) return OFF;
   const before = deriveWorkspace(getLedger(), new Date());
   const row = before.rows.find((r) => r.c.grantId === grantId);
@@ -184,6 +195,8 @@ export async function askAdviceWith(advise: AdviceFn, grantId: string): Promise<
     headers: headers(),
   }).catch(fail);
 
+  if (getMode() === "pilot")
+    return stale("A pilot workspace was opened while Hindsight was answering. Answer discarded.");
   if (!syncStore.get().enabled)
     return stale("Cloud sync was switched off while Hindsight was answering. Answer discarded.");
   if (adviceSeq.get(grantId) !== seq)
