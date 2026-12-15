@@ -136,6 +136,50 @@ describe("Hindsight retain contract", () => {
     expect(JSON.stringify(r)).not.toContain(KEY);
   });
 
+  it.each([
+    ["success: false", { success: false, items_count: 2, async: true, operation_id: "op-1" }],
+    ["partial count", { success: true, items_count: 1, async: true, operation_id: "op-1" }],
+    ["too many", { success: true, items_count: 3, async: true, operation_id: "op-1" }],
+    ["zero count", { success: true, items_count: 0, async: true }],
+    ["missing count", { success: true, async: true, operation_id: "op-1" }],
+    ["count as text", { success: true, items_count: "2", async: true }],
+    ["fractional count", { success: true, items_count: 1.5, async: true }],
+    ["missing success", { items_count: 2, async: true }],
+    ["success as text", { success: "true", items_count: 2, async: true }],
+    ["missing async", { success: true, items_count: 2 }],
+    ["operation id not text", { success: true, items_count: 2, async: true, operation_id: 7 }],
+    ["empty object", {}],
+    ["array", [{ success: true, items_count: 2, async: true }]],
+    ["null", null],
+  ])(
+    "rejects a bad acknowledgment (%s) instead of marking documents accepted",
+    async (_n, json) => {
+      const { fn } = mockFetch((c) => (c.method === "PUT" ? { json: {} } : { json }));
+      const r = await retainDocs(
+        { docs: docs().slice(-2) },
+        { env: ENV, passcode: PASS, fetch: fn, retries: 2 },
+      );
+      expect(r).toMatchObject({ ok: false, code: "upstream_error" });
+      expect(r).not.toHaveProperty("accepted");
+      expect(fn).toHaveBeenCalledTimes(2); // a 200 with a bad body is not retried
+      expect(JSON.stringify(r)).not.toContain(KEY);
+    },
+  );
+
+  it("accepts a full acknowledgment with no operation id", async () => {
+    const { fn } = mockFetch((c) =>
+      c.method === "PUT" ? { json: {} } : { json: { success: true, items_count: 3, async: false } },
+    );
+    const three = docs().slice(0, 3);
+    const r = await retainDocs({ docs: three }, { env: ENV, passcode: PASS, fetch: fn });
+    expect(r).toMatchObject({
+      ok: true,
+      accepted: three.map((d) => d.documentId),
+      operationId: null,
+      async: false,
+    });
+  });
+
   it("retries a transient upstream error, then reports failure without the key", async () => {
     const { fn } = mockFetch(() => ({ status: 503 }));
     const r = await retainDocs(

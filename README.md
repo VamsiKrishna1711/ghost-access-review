@@ -126,7 +126,7 @@ For local dev, put the same four variables in your shell environment before `bun
 
 ## Tests
 
-`bunx vitest run` — 69 tests in `src/test/`:
+`bunx vitest run` — 84 tests in `src/test/`:
 
 - `risk.test.ts` — determinism, every scenario's level, expiry-day boundaries, exception lapse, no mutation.
 - `learning.test.ts` — a decision changes a similar case, does not leak to unrelated ones, never overrides a hard expiry, reopen keeps audit history.

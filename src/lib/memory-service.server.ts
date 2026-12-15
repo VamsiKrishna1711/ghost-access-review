@@ -97,6 +97,28 @@ function failure(err: unknown): Failure {
   return { ok: false, code: "upstream_error", message: "Unexpected error talking to Hindsight." };
 }
 
+/** Why a retain acknowledgment cannot be trusted, or null when it covers the whole batch. */
+function retainAckProblem(ack: unknown, submitted: number): string | null {
+  if (typeof ack !== "object" || ack === null || Array.isArray(ack))
+    return "Hindsight returned a malformed acknowledgment; nothing was marked as sent.";
+  const a = ack as Record<string, unknown>;
+  const count = a["items_count"];
+  const op = a["operation_id"];
+  if (
+    typeof a["success"] !== "boolean" ||
+    typeof a["async"] !== "boolean" ||
+    typeof count !== "number" ||
+    !Number.isInteger(count) ||
+    count < 0 ||
+    (op !== undefined && op !== null && typeof op !== "string")
+  )
+    return "Hindsight returned a malformed acknowledgment; nothing was marked as sent.";
+  if (!a["success"]) return "Hindsight did not accept the documents; nothing was marked as sent.";
+  if (count !== submitted)
+    return `Hindsight acknowledged ${count} of ${submitted} documents; nothing was marked as sent.`;
+  return null;
+}
+
 export async function retainDocs(input: RetainInput, deps: ServiceDeps): Promise<RetainResult> {
   const auth = authorize(deps);
   if (!auth.ok) return auth;
@@ -112,6 +134,14 @@ export async function retainDocs(input: RetainInput, deps: ServiceDeps): Promise
         metadata: d.metadata,
       })),
     );
+    // Only a complete, well-formed acknowledgment counts. Anything else leaves the
+    // documents unsent on the client, so they are retried rather than shown as accepted.
+    const ack: unknown = res;
+    const bad = retainAckProblem(ack, input.docs.length);
+    if (bad) {
+      console.error("[memory] retain acknowledgment rejected:", bad);
+      return { ok: false, code: "upstream_error", message: bad };
+    }
     return {
       ok: true,
       bankId: auth.client.bankId,
