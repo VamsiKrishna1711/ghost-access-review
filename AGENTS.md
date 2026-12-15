@@ -50,3 +50,6 @@ use the editor.
 - Two ledgers, two storage keys: `demoStore` and `pilotStore` in `store.ts`, behind one `ledgerStore` facade chosen by `getMode()`. A pilot ledger is the one with `state.source`. `replaceLedger`/`resetLedger` and cloud sync state act on the demo only; the pilot changes only via `applyPilot` (needs `replace: true` to overwrite) and `deletePilot`. Why: the pilot holds real data and must never mix with the demo or reach the cloud.
 - Every cloud action in `sync-actions.ts` returns early when `getMode() === "pilot"`; UI reads sync through `useSyncState`/`getSyncView`, which report "off" in a pilot. Never call a server function from pilot UI.
 - CSV reading and writing live in `csv.ts`; all exported CSV goes through `toCsv` (formula-safe). Report figures come only from `buildReport` in `report.ts`; money is summed in paise and is only ever a value from the uploaded file.
+- Key names are read only in `readHindsightConfig`: alias `Hindsight` works only without `HINDSIGHT_API_KEY` and only with `OFFICIAL_BASE_URL`. Why: never send it to a custom server. Redact upstream text before logging.
+- `getMemoryStatus` is POST, no-store, never cached. Why: a new secret must show on the next check.
+- "Prove the memory" reads only `buildProof`/`remoteProof` (`proof.ts`); demo only, never in a pilot.

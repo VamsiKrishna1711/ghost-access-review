@@ -2,6 +2,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { toast } from "sonner";
 
+import { ProveMemory } from "@/components/ghost/ProveMemory";
 import { RecLabel, SectionTitle, SyncBadge, Tag, fmtDay } from "@/components/ghost/bits";
 import { MAX_CHECKS, useDocSync, useMemoryStatus, useMemorySync } from "@/hooks/use-memory-sync";
 import { buildMemoryDocs } from "@/lib/ghost/memory-docs";
@@ -33,15 +34,13 @@ export const Route = createFileRoute("/memory")({
   component: Memory,
 });
 
-const SERVER_SETTINGS = ["HINDSIGHT_API_KEY", "HINDSIGHT_BASE_URL", "GHOST_SYNC_PASSCODE"] as const;
-
 function Memory() {
   const ws = useWorkspace();
   const sync = useSyncState();
   const passcode = usePasscode();
   // No server call at all while a pilot is on screen.
   const status = useMemoryStatus(!ws.state.source);
-  const { busy, syncAll, refreshPending } = useMemorySync();
+  const { busy, syncAll, refreshPending, askAdvice } = useMemorySync();
 
   const docs = useMemo(
     () => buildMemoryDocs(ws.state.events, ws.cases),
@@ -61,6 +60,40 @@ function Memory() {
   const ready = Boolean(status.data?.hindsightConfigured && status.data.guardConfigured);
   const canCall = sync.enabled && ready && passcode.length > 0 && busy === null;
 
+  const st = status.data;
+  const settings: { name: string; ok: boolean; note: string }[] = st
+    ? [
+        {
+          name: "Hindsight API key",
+          ok: st.keySource !== null,
+          note: st.keySource
+            ? `Set · read from ${st.keySource}`
+            : st.aliasBlocked
+              ? "Found as Hindsight, but refused: see below"
+              : "Missing · add HINDSIGHT_API_KEY or Hindsight",
+        },
+        {
+          name: "Hindsight address",
+          ok: st.baseSource !== null,
+          note:
+            st.baseSource === "official_default"
+              ? "Official address (default)"
+              : st.baseSource === "custom"
+                ? "Set · HINDSIGHT_BASE_URL"
+                : st.aliasBlocked
+                  ? "Custom address needs HINDSIGHT_API_KEY"
+                  : st.missing.includes("HINDSIGHT_BASE_URL")
+                    ? "Missing · HINDSIGHT_BASE_URL"
+                    : "Decided by the key",
+        },
+        {
+          name: "GHOST_SYNC_PASSCODE",
+          ok: st.guardConfigured,
+          note: st.guardConfigured ? "Set" : "Missing, or shorter than 8 characters",
+        },
+      ]
+    : [];
+
   const run = async (fn: () => Promise<{ message: string } | null>, okMsg: string) => {
     const err = await fn();
     if (err) toast.error("Hindsight sync failed", { description: err.message });
@@ -76,8 +109,21 @@ function Memory() {
         decided, not from the rule table alone. A hard expiry is never softened.
       </p>
 
+      {ws.state.source ? null : (
+        <ProveMemory
+          ws={ws}
+          sync={sync}
+          docSync={docSync}
+          canAsk={canCall}
+          asking={busy === "advice"}
+          onAsk={(id) =>
+            void run(() => askAdvice(id), `Hindsight answered for ${id}. See source D.`)
+          }
+        />
+      )}
+
       <div className="mt-10 grid gap-10 lg:grid-cols-12">
-        <section className="lg:col-span-5">
+        <section className="min-w-0 lg:col-span-5">
           <SectionTitle index="A" aside={<Tag className="border-dashed">Local · this browser</Tag>}>
             Learned preferences
           </SectionTitle>
@@ -175,7 +221,7 @@ function Memory() {
           )}
         </section>
 
-        <section className="lg:col-span-7">
+        <section className="min-w-0 lg:col-span-7">
           <SectionTitle index="B" aside={<Tag solid>Remote · Hindsight Cloud</Tag>}>
             Cloud memory
           </SectionTitle>
@@ -213,29 +259,76 @@ function Memory() {
                   </div>
                 ) : (
                   <>
-                    <ul className="mt-2 space-y-1.5">
-                      {SERVER_SETTINGS.map((name) => {
-                        const missing = status.data.missing.includes(name);
-                        return (
-                          <li
-                            key={name}
-                            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2"
-                          >
-                            <span className="truncate font-mono text-xs font-semibold">{name}</span>
-                            <Tag solid={!missing} className={missing ? "border-dashed" : ""}>
-                              {missing ? "Missing" : "Set"}
+                    <ul className="mt-2 space-y-2" data-testid="server-settings">
+                      {settings.map((x) => (
+                        <li key={x.name}>
+                          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                            <span className="truncate font-mono text-xs font-semibold">
+                              {x.name}
+                            </span>
+                            <Tag solid={x.ok} className={x.ok ? "" : "border-dashed"}>
+                              {x.ok ? "Set" : "Missing"}
                             </Tag>
-                          </li>
-                        );
-                      })}
+                          </div>
+                          <p className="mt-0.5 font-mono text-[0.6875rem] leading-tight">
+                            {x.note}
+                          </p>
+                        </li>
+                      ))}
                     </ul>
+                    {status.data.aliasBlocked ? (
+                      <p role="alert" className="mt-3 border-2 border-foreground p-2 text-xs">
+                        A key saved as <span className="font-mono">Hindsight</span> only works with
+                        the official Hindsight address. Either remove{" "}
+                        <span className="font-mono">HINDSIGHT_BASE_URL</span>, or save the key as{" "}
+                        <span className="font-mono">HINDSIGHT_API_KEY</span> to use your own server.
+                      </p>
+                    ) : null}
+                    {!ready ? (
+                      <div className="mt-3 border-2 border-foreground p-2 text-xs">
+                        <p className="font-semibold">What this server still needs</p>
+                        <ol className="mt-1 list-decimal space-y-1 pl-4">
+                          {status.data.keySource === null && !status.data.aliasBlocked ? (
+                            <li>
+                              Your Hindsight Cloud key, saved as{" "}
+                              <span className="font-mono">HINDSIGHT_API_KEY</span> or{" "}
+                              <span className="font-mono">Hindsight</span>.
+                            </li>
+                          ) : null}
+                          {status.data.missing.includes("HINDSIGHT_BASE_URL") ? (
+                            <li>
+                              <span className="font-mono">HINDSIGHT_BASE_URL</span>, the address of
+                              your Hindsight server (needed with{" "}
+                              <span className="font-mono">HINDSIGHT_API_KEY</span>).
+                            </li>
+                          ) : null}
+                          {!status.data.guardConfigured ? (
+                            <li>
+                              <span className="font-mono">GHOST_SYNC_PASSCODE</span>: any phrase of
+                              8 or more characters that you choose. It is required; without it the
+                              server refuses every cloud call.
+                            </li>
+                          ) : null}
+                        </ol>
+                        <p className="mt-2">
+                          Add them in Project Settings → Secrets, then press Check again. The
+                          preview reads new secrets straight away; a published copy gets them at its
+                          next publish.
+                        </p>
+                      </div>
+                    ) : null}
                     <p className="label-mono mt-3">Isolated bank: {status.data.bankId}</p>
+                    <p className="label-mono mt-1" data-testid="status-checked">
+                      Answered by the running server · {fmtDay(status.data.checkedAt)}{" "}
+                      {status.data.checkedAt.slice(11, 23)} UTC
+                    </p>
                     <button
                       type="button"
                       className="gbtn gbtn-sm mt-3"
+                      disabled={status.isFetching}
                       onClick={() => void status.refetch()}
                     >
-                      Check again
+                      {status.isFetching ? "Checking…" : "Check again"}
                     </button>
                   </>
                 )}
@@ -259,7 +352,7 @@ function Memory() {
                     <span className="mt-1 block font-normal text-muted-foreground">
                       {ready
                         ? "Off by default. Nothing leaves this browser until you tick this and press Sync."
-                        : "Unavailable until the three server settings are set."}
+                        : "Unavailable until the server settings on the left all show Set."}
                     </span>
                   </span>
                 </label>

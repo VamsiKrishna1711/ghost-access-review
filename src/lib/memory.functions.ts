@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestHeader } from "@tanstack/react-start/server";
+import { getRequestHeader, setResponseHeader } from "@tanstack/react-start/server";
 
 import {
   PASSCODE_HEADER,
@@ -11,10 +11,14 @@ import { checkDocs, memoryStatus, remoteAdvice, retainDocs } from "./memory-serv
 
 const deps = () => ({ env: process.env, passcode: getRequestHeader(PASSCODE_HEADER) ?? null });
 
-/** Reports which server settings exist. Returns names only, never values. Costs nothing. */
-export const getMemoryStatus = createServerFn({ method: "GET" }).handler(async () =>
-  memoryStatus(process.env),
-);
+/**
+ * Reports which server settings exist. Returns names only, never values. Costs nothing.
+ * POST and no-store so every check is answered by the running server, never by a cache.
+ */
+export const getMemoryStatus = createServerFn({ method: "POST" }).handler(async () => {
+  setResponseHeader("Cache-Control", "no-store");
+  return memoryStatus(process.env);
+});
 
 export const retainMemoryDocs = createServerFn({ method: "POST" })
   .inputValidator((d) => retainInputSchema.parse(d))

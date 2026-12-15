@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AppHeader } from "../components/ghost/AppHeader";
+import { useMode } from "../lib/ghost/store";
 import { Toaster } from "../components/ui/sonner";
 
 function NotFoundComponent() {
@@ -127,6 +128,7 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const mode = useMode();
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -138,8 +140,12 @@ function RootComponent() {
         </main>
         <footer className="border-t-[3px] border-foreground px-4 py-3 sm:px-6 print:hidden">
           <p className="label-mono mx-auto max-w-[1500px]">
-            Ghost Access advises reviewers. It never changes access in any system. Demo ledger is
-            synthetic.
+            Ghost Access advises reviewers. It never changes access in any system.{" "}
+            <span data-testid="footer-ledger">
+              {mode === "pilot"
+                ? "Pilot ledger comes from your uploaded file and stays in this browser."
+                : "Demo ledger is synthetic."}
+            </span>
           </p>
         </footer>
       </div>

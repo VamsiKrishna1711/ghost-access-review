@@ -70,14 +70,21 @@ Local mode needs nothing. Open the app and review.
 
 For Hindsight Cloud, add these in **Project Settings → Secrets** (server-side only, never `VITE_`):
 
-| Secret                | Value                                                                                                                                  |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `HINDSIGHT_API_KEY`   | API key from your Hindsight Cloud account                                                                                              |
-| `HINDSIGHT_BASE_URL`  | The API base URL your Hindsight account shows, e.g. `https://api.hindsight.vectorize.io` (no trailing path)                            |
-| `GHOST_SYNC_PASSCODE` | Any passphrase of 8+ characters that you choose. Operators type it on the Memory page. Without it the server refuses every cloud call. |
-| `HINDSIGHT_BANK_ID`   | Optional. Defaults to `ghost-access-reviews`. Use a fresh id per demo to stay isolated.                                                |
+| Secret                | Value                                                                                                                                                                                                                                                                                                       |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HINDSIGHT_API_KEY`   | API key from your Hindsight Cloud account. Requires `HINDSIGHT_BASE_URL`.                                                                                                                                                                                                                                   |
+| `HINDSIGHT_BASE_URL`  | Address of your Hindsight server, e.g. `https://api.hindsight.vectorize.io` (no trailing path).                                                                                                                                                                                                             |
+| `Hindsight`           | Accepted spelling for the key (exact capitalisation), used only when `HINDSIGHT_API_KEY` is absent. Works **only** with the official address `https://api.hindsight.vectorize.io`, which is then the default. With any other `HINDSIGHT_BASE_URL` it is refused; a custom server needs `HINDSIGHT_API_KEY`. |
+| `GHOST_SYNC_PASSCODE` | Required in every setup. Any phrase of 8+ characters that you choose. Operators type it on the Memory page. Without it the server refuses every cloud call.                                                                                                                                                 |
+| `HINDSIGHT_BANK_ID`   | Optional. Defaults to `ghost-access-reviews`. Use a fresh id per demo to stay isolated.                                                                                                                                                                                                                     |
 
-Then open **Memory**, check all three show "Set", tick the opt-in box, type the passcode, press **Sync**.
+The Memory page's **Server settings** panel is answered by the running server on every look
+(never cached): it shows which name supplied the key, which address is used and the time of
+the answer, never a value. The preview reads new secrets after its server restarts; a
+published copy gets them at its next publish. If a row still says "Missing" after **Check
+again**, save that secret again and reload the preview.
+
+Then open **Memory**, check all three rows show "Set", tick the opt-in box, type the passcode, press **Sync**.
 
 Run locally:
 
@@ -112,7 +119,34 @@ For local dev, put the same four variables in your shell environment before `bun
 10. Open **GA-1013** (same pattern, also expired). It stays _Recommend removal_ with "Memory blocked by hard expiry".
 11. Settings → move the review date past your GA-1001 exception date. GA-1001 returns to the queue as critical.
 
+## Prove the memory (the judge moment)
+
+Home → **Prove the memory** (or `/memory#prove`), demo ledger only. One view, computed live:
+
+- **01 Teach**: GA-1002, with a link into the normal case screen to record a decision.
+- **02 Watch**: GA-1011 without and with that decision, the cited decision ID and the
+  rationale, and a **Reload page** button to show it survives.
+- **03 Limit**: a hard-expired case (GA-1013) that stays "Recommend removal".
+- **Four sources, kept apart**: rules baseline, local precedent, Hindsight Recall, Hindsight
+  Reflect. "Remote citation ✓" appears only when a fresh Reflect answer for this ledger,
+  review date and bank lists the GA-1002 decision document among its sources. Otherwise it
+  says "Not run" or "No remote citation is claimed". Nothing is sent until **Ask Hindsight**
+  is pressed; the view is not offered while a pilot is open.
+
+Logic: `src/lib/ghost/proof.ts`; view: `src/components/ghost/ProveMemory.tsx`.
+
+## Documents
+
+| File                        | What it is                                                                                   |
+| --------------------------- | -------------------------------------------------------------------------------------------- |
+| `docs/judge-runbook.md`     | Step-by-step judge demo with an honest fallback when cloud is not available                  |
+| `docs/band-ai-checklist.md` | Band AI desktop task and evidence checklist (pending, nothing claimed)                       |
+| `docs/content-drafts.md`    | Draft article, social post and 60-second video script (pending content guide and live proof) |
+| `docs/pilot-offer.md`       | One-page paid pilot offer at a ₹4,999 test price, outreach draft, validation metrics         |
+
 ## Live judge script (about 4 minutes)
+
+The current script is `docs/judge-runbook.md`. The older outline below still works.
 
 1. **Home.** "11 active findings, 3 past a hard expiry." Drag the ghost. Click an orbiting node — it opens that case.
 2. **Start review** → top case. Point at: flag reasons with weights, evidence ids, the timeline, "Deterministic mode — no AI was called".
@@ -167,14 +201,15 @@ What to tell the customer, plainly:
 
 ## Tests
 
-`bunx vitest run` — 159 tests in `src/test/`:
+`bunx vitest run` — 196 tests in `src/test/`:
 
 - `risk.test.ts` — determinism, every scenario's level, expiry-day boundaries, exception lapse, no mutation.
 - `learning.test.ts` — a decision changes a similar case, does not leak to unrelated ones, never overrides a hard expiry, reopen keeps audit history.
 - `ledger.test.ts` — seed validity, export/import round trip, rejected imports, exception date rules, stable document ids.
-- `memory-api.test.ts` — guard fails closed, wrong passcode never reaches Hindsight, exact request shapes for bank/retain/status/recall/reflect, retry policy, server-side hard-expiry override, API key never in any response.
+- `memory-api.test.ts` — guard fails closed, wrong passcode never reaches Hindsight, exact request shapes for bank/retain/status/recall/reflect, retry policy, server-side hard-expiry override, API key never in any response; the `Hindsight` alias (official address only, passcode still mandatory, key never in a status, failure or log line).
 - `freshness.test.ts` — cached AI advice is shown only for the exact ledger, review date and bank it was made for; never a non-removal answer against a hard expiry; sync marks count only for the bank and content that was sent.
 - `store.integration.test.ts` — real store, projection and browser storage: GA-1002 decision → GA-1011 precedent → reload → hard expiry; refused and unreadable saves; late cloud answers discarded; only new or changed documents are sent.
+- `proof.test.ts` — Prove the memory: before/after from the real projection, exact cited decision; a remote citation only when Reflect cites the matching decision document, and none when it is missing, only recalled, stale, from another bank or after opt-out.
 - `pilot-csv.test.ts` — quoted CSV reading, limits, every invalid-row message, the template, spreadsheet-safe writing.
 - `pilot.integration.test.ts` — real store: CSV → preview → risk → decision → report; savings arithmetic to the paisa; results CSV; pilot kept apart from the demo, its storage and cloud memory.
 
@@ -182,7 +217,7 @@ The Hindsight tests use a mocked `fetch` built from the Hindsight OpenAPI docume
 
 ## Band AI desktop usage checklist
 
-Not done by this build. Tick these yourself when you have actually done them.
+Not done by this build. Tick these yourself when you have actually done them. The fuller task and evidence checklist is `docs/band-ai-checklist.md`.
 
 - [ ] Band AI desktop installed and signed in on the demo machine
 - [ ] Project opened in Band AI desktop
@@ -202,7 +237,7 @@ The app itself is unpublished. Publishing is a separate, deliberate step.
 
 ## Limitations
 
-- **Hindsight has not been exercised against a live account in this build** — no key was available. The client follows the published OpenAPI document and is covered by contract tests; expect to verify once with real keys.
+- **Hindsight has not been exercised against a live account in this build** — no live call has been made. The client follows the published OpenAPI document and is covered by contract tests; expect to verify once with real keys.
 - All grants, people and systems are synthetic. Nothing is read from a real identity provider.
 - No IAM integration, by design: decisions are recommendations in a ledger.
 - The ledger lives in one browser's localStorage. No accounts, no multi-reviewer sync; clearing site data deletes it (export first).

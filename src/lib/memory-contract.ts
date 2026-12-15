@@ -60,6 +60,14 @@ export type MemoryStatus = {
   /** Names (never values) of missing server settings. */
   missing: string[];
   bankId: string;
+  /** Which secret name supplied the Hindsight key. Never the key itself. */
+  keySource: "HINDSIGHT_API_KEY" | "Hindsight" | null;
+  /** Whether a custom address is set or the official one is used by default. */
+  baseSource: "custom" | "official_default" | null;
+  /** A key named `Hindsight` exists but is refused because a custom address is set. */
+  aliasBlocked: boolean;
+  /** When the running server produced this answer. */
+  checkedAt: string;
 };
 
 export type RetainResult =

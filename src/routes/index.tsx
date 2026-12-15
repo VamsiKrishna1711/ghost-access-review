@@ -176,6 +176,11 @@ function Review() {
               <Link to="/pilot" className="gbtn">
                 Review a CSV
               </Link>
+              {ws.state.source ? null : (
+                <Link to="/memory" hash="prove" className="gbtn">
+                  Prove the memory
+                </Link>
+              )}
             </div>
             <p className="label-mono mt-5 text-muted-foreground">
               {ws.state.source

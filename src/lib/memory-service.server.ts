@@ -35,12 +35,22 @@ export type ServiceDeps = {
   retries?: number;
 };
 
-export function memoryStatus(env: Env): MemoryStatus {
+/** Names and sources only, never a value. `now` is the moment the running server answered. */
+export function memoryStatus(env: Env, now: Date = new Date()): MemoryStatus {
   const cfg = readHindsightConfig(env);
   const guardConfigured = guardValue(env) !== null;
   const missing = cfg.ok ? [] : [...cfg.missing];
   if (!guardConfigured) missing.push(GUARD_ENV);
-  return { hindsightConfigured: cfg.ok, guardConfigured, missing, bankId: bankIdFrom(env) };
+  return {
+    hindsightConfigured: cfg.ok,
+    guardConfigured,
+    missing,
+    bankId: bankIdFrom(env),
+    keySource: cfg.ok ? cfg.keySource : null,
+    baseSource: cfg.ok ? cfg.baseSource : null,
+    aliasBlocked: cfg.ok ? false : cfg.aliasBlocked,
+    checkedAt: now.toISOString(),
+  };
 }
 
 function guardValue(env: Env): string | null {
@@ -72,7 +82,9 @@ function authorize(deps: ServiceDeps): { ok: true; client: HindsightClient } | F
     return {
       ok: false,
       code: "not_configured",
-      message: `Hindsight is not configured on the server (missing ${cfg.missing.join(", ")}).`,
+      message: cfg.aliasBlocked
+        ? "Hindsight is not configured on the server: the key stored as Hindsight only works with the official address. A custom HINDSIGHT_BASE_URL needs HINDSIGHT_API_KEY."
+        : `Hindsight is not configured on the server (missing ${cfg.missing.join(", ")}).`,
     };
   }
   const opts = deps.retries === undefined ? {} : { retries: deps.retries, backoffMs: 1 };

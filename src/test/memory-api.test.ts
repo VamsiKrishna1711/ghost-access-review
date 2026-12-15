@@ -80,11 +80,15 @@ describe("guard: no unguarded paid endpoint", () => {
     const r = await retainDocs({ docs: docs().slice(0, 1) }, { env, passcode: PASS, fetch: fn });
     expect(r).toMatchObject({ ok: false, code: "not_configured" });
     expect(fn).not.toHaveBeenCalled();
-    expect(memoryStatus(env)).toEqual({
+    expect(memoryStatus(env, new Date("2026-12-15T12:00:00.000Z"))).toEqual({
       hindsightConfigured: false,
       guardConfigured: true,
       missing: ["HINDSIGHT_API_KEY", "HINDSIGHT_BASE_URL"],
       bankId: "ghost-access-reviews",
+      keySource: null,
+      baseSource: null,
+      aliasBlocked: false,
+      checkedAt: "2026-12-15T12:00:00.000Z",
     });
     expect(JSON.stringify(memoryStatus(ENV))).not.toContain(KEY);
   });
@@ -414,5 +418,163 @@ describe("input contract", () => {
     expect(
       adviceInputSchema.safeParse({ ...adviceInput(true), baseline: "delete_everything" }).success,
     ).toBe(false);
+  });
+});
+
+describe("key stored under the secret name `Hindsight` (alias)", () => {
+  const ALIAS_KEY = "hs_alias_key_do_not_leak";
+  const OFFICIAL = "https://api.hindsight.vectorize.io";
+  const ALIAS_ENV = { Hindsight: ALIAS_KEY, GHOST_SYNC_PASSCODE: PASS };
+  const ack = (c: Call) =>
+    c.method === "PUT"
+      ? { json: {} }
+      : { json: { success: true, bank_id: "b", items_count: 1, async: true, operation_id: "op" } };
+  const one = () => ({ docs: docs().slice(0, 1) });
+
+  it("is used with the official address when the canonical key and address are absent", async () => {
+    const { fn, calls } = mockFetch(ack);
+    const r = await retainDocs(one(), { env: ALIAS_ENV, passcode: PASS, fetch: fn });
+    expect(r).toMatchObject({ ok: true });
+    expect(calls.length).toBeGreaterThan(0);
+    for (const c of calls) {
+      expect(c.url.startsWith(`${OFFICIAL}/v1/default/banks/`)).toBe(true);
+      expect(c.headers["Authorization"]).toBe(`Bearer ${ALIAS_KEY}`);
+    }
+    expect(memoryStatus(ALIAS_ENV)).toMatchObject({
+      hindsightConfigured: true,
+      guardConfigured: true,
+      missing: [],
+      keySource: "Hindsight",
+      baseSource: "official_default",
+      aliasBlocked: false,
+    });
+  });
+
+  it.each([[`${OFFICIAL}/`], [OFFICIAL], ["HTTPS://API.HINDSIGHT.VECTORIZE.IO"], ["  "]])(
+    "accepts HINDSIGHT_BASE_URL %j because it is the official address or blank",
+    async (base) => {
+      const { fn, calls } = mockFetch(ack);
+      const env = { ...ALIAS_ENV, HINDSIGHT_BASE_URL: base };
+      expect(await retainDocs(one(), { env, passcode: PASS, fetch: fn })).toMatchObject({
+        ok: true,
+      });
+      expect(calls.every((c) => c.url.startsWith(`${OFFICIAL}/`))).toBe(true);
+    },
+  );
+
+  it.each([
+    ["https://hindsight.example.test"],
+    ["http://api.hindsight.vectorize.io"],
+    ["https://api.hindsight.vectorize.io.evil.test"],
+    ["https://api.hindsight.vectorize.io/proxy"],
+    ["https://evil.test/?x=https://api.hindsight.vectorize.io"],
+    ["not a url"],
+  ])("is never sent to custom address %j", async (base) => {
+    const { fn } = mockFetch(ack);
+    const env = { ...ALIAS_ENV, HINDSIGHT_BASE_URL: base };
+    const r = await retainDocs(one(), { env, passcode: PASS, fetch: fn });
+    expect(r).toMatchObject({ ok: false, code: "not_configured" });
+    expect(fn).not.toHaveBeenCalled();
+    expect(memoryStatus(env)).toMatchObject({
+      hindsightConfigured: false,
+      missing: ["HINDSIGHT_API_KEY"],
+      keySource: null,
+      baseSource: null,
+      aliasBlocked: true,
+    });
+    expect(JSON.stringify(r)).not.toContain(ALIAS_KEY);
+  });
+
+  it("is ignored when the canonical key exists", async () => {
+    const { fn, calls } = mockFetch(ack);
+    const env = { ...ENV, Hindsight: ALIAS_KEY };
+    expect(await retainDocs(one(), { env, passcode: PASS, fetch: fn })).toMatchObject({ ok: true });
+    for (const c of calls) {
+      expect(c.url.startsWith("https://hindsight.example.test/")).toBe(true);
+      expect(c.headers["Authorization"]).toBe(`Bearer ${KEY}`);
+    }
+    expect(JSON.stringify(calls)).not.toContain(ALIAS_KEY);
+    expect(memoryStatus(env)).toMatchObject({
+      keySource: "HINDSIGHT_API_KEY",
+      baseSource: "custom",
+    });
+  });
+
+  it("gives the canonical key no default address", async () => {
+    const { fn } = mockFetch(ack);
+    const env = { HINDSIGHT_API_KEY: KEY, Hindsight: ALIAS_KEY, GHOST_SYNC_PASSCODE: PASS };
+    const r = await retainDocs(one(), { env, passcode: PASS, fetch: fn });
+    expect(r).toMatchObject({ ok: false, code: "not_configured" });
+    expect(fn).not.toHaveBeenCalled();
+    expect(memoryStatus(env).missing).toEqual(["HINDSIGHT_BASE_URL"]);
+  });
+
+  it("does not match other spellings", () => {
+    for (const name of ["hindsight", "HINDSIGHT", "Hindsight_API_KEY"]) {
+      const s = memoryStatus({ [name]: ALIAS_KEY, GHOST_SYNC_PASSCODE: PASS });
+      expect(s.hindsightConfigured).toBe(false);
+    }
+    expect(memoryStatus({ Hindsight: "   ", GHOST_SYNC_PASSCODE: PASS }).keySource).toBeNull();
+  });
+
+  it("keeps the passcode mandatory", async () => {
+    const { fn } = mockFetch(ack);
+    const noGuard = { Hindsight: ALIAS_KEY };
+    const input = { docs: [{ documentId: "ga-evt-evt-0001" }] };
+    expect(await retainDocs(one(), { env: noGuard, passcode: PASS, fetch: fn })).toMatchObject({
+      ok: false,
+      code: "guard_not_configured",
+    });
+    expect(memoryStatus(noGuard)).toMatchObject({
+      hindsightConfigured: true,
+      guardConfigured: false,
+      missing: ["GHOST_SYNC_PASSCODE"],
+    });
+    const short = { ...ALIAS_ENV, GHOST_SYNC_PASSCODE: "short" };
+    expect(await checkDocs(input, { env: short, passcode: "short", fetch: fn })).toMatchObject({
+      ok: false,
+      code: "guard_not_configured",
+    });
+    for (const passcode of [null, "", "wrong", ALIAS_KEY]) {
+      for (const r of [
+        await retainDocs(one(), { env: ALIAS_ENV, passcode, fetch: fn }),
+        await checkDocs(input, { env: ALIAS_ENV, passcode, fetch: fn }),
+        await remoteAdvice(adviceInput(false), { env: ALIAS_ENV, passcode, fetch: fn }),
+      ]) {
+        expect(r).toMatchObject({ ok: false, code: "unauthorized" });
+      }
+    }
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("never appears in a status, a failure or a log line", async () => {
+    const logged: unknown[] = [];
+    const spies = (["error", "warn", "log", "info"] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void logged.push(...a)),
+    );
+    try {
+      const outputs: unknown[] = [memoryStatus(ALIAS_ENV)];
+      for (const status of [401, 403, 500]) {
+        const { fn } = mockFetch(() => ({
+          status,
+          json: { detail: `bad token ${ALIAS_KEY}`, authorization: `Bearer ${ALIAS_KEY}` },
+        }));
+        const deps = { env: ALIAS_ENV, passcode: PASS, fetch: fn, retries: 0 };
+        outputs.push(await retainDocs(one(), deps));
+        outputs.push(await checkDocs({ docs: [{ documentId: "ga-evt-evt-0001" }] }, deps));
+        outputs.push(await remoteAdvice(adviceInput(false), deps));
+      }
+      const thrower = vi.fn(async () => {
+        throw new Error(`connect failed with Bearer ${ALIAS_KEY}`);
+      });
+      outputs.push(
+        await retainDocs(one(), { env: ALIAS_ENV, passcode: PASS, fetch: thrower, retries: 0 }),
+      );
+      expect(outputs.length).toBe(11);
+      expect(JSON.stringify(outputs)).not.toContain(ALIAS_KEY);
+      expect(JSON.stringify(logged.map(String))).not.toContain(ALIAS_KEY);
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
   });
 });

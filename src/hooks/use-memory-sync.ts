@@ -28,7 +28,10 @@ export function useMemoryStatus(enabled = true) {
   return useQuery({
     queryKey: ["memory-status"],
     queryFn: () => fn(),
-    staleTime: 30_000,
+    // Never served from cache: a secret added a moment ago must show on the next look.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
     retry: 1,
     enabled,
   });

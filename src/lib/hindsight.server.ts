@@ -13,17 +13,53 @@ export type HindsightConfig = { apiKey: string; baseUrl: string; bankId: string 
 export type Env = Record<string, string | undefined>;
 
 export const DEFAULT_BANK_ID = "ghost-access-reviews";
+export const KEY_ENV = "HINDSIGHT_API_KEY";
+export const BASE_ENV = "HINDSIGHT_BASE_URL";
+/** Accepted spelling for the key when the canonical name is absent. Official host only. */
+export const KEY_ALIAS = "Hindsight";
+export const OFFICIAL_BASE_URL = "https://api.hindsight.vectorize.io";
 
-export function readHindsightConfig(
-  env: Env,
-): { ok: true; config: HindsightConfig } | { ok: false; missing: string[] } {
-  const apiKey = env["HINDSIGHT_API_KEY"]?.trim();
-  const baseUrl = env["HINDSIGHT_BASE_URL"]?.trim().replace(/\/+$/, "");
-  const missing: string[] = [];
-  if (!apiKey) missing.push("HINDSIGHT_API_KEY");
-  if (!baseUrl || !/^https?:\/\//.test(baseUrl)) missing.push("HINDSIGHT_BASE_URL");
-  if (!apiKey || !baseUrl || missing.length) return { ok: false, missing };
-  return { ok: true, config: { apiKey, baseUrl, bankId: bankIdFrom(env) } };
+export type KeySource = typeof KEY_ENV | typeof KEY_ALIAS;
+export type BaseSource = "custom" | "official_default";
+export type HindsightConfigResult =
+  | { ok: true; config: HindsightConfig; keySource: KeySource; baseSource: BaseSource }
+  /** aliasBlocked: the alias key exists but a custom address is set, which needs the canonical key. */
+  | { ok: false; missing: string[]; aliasBlocked: boolean };
+
+/**
+ * Canonical setup: HINDSIGHT_API_KEY plus HINDSIGHT_BASE_URL (any http(s) server).
+ * Alias setup: a key stored as `Hindsight` is used only when the canonical key is absent, and
+ * only against the official HTTPS host. The alias key is never sent to a custom address.
+ */
+export function readHindsightConfig(env: Env): HindsightConfigResult {
+  const canonical = env[KEY_ENV]?.trim();
+  const base = env[BASE_ENV]?.trim().replace(/\/+$/, "");
+  const baseValid = Boolean(base && /^https?:\/\//.test(base));
+  const bankId = bankIdFrom(env);
+  if (canonical) {
+    if (!base || !baseValid) return { ok: false, missing: [BASE_ENV], aliasBlocked: false };
+    return {
+      ok: true,
+      config: { apiKey: canonical, baseUrl: base, bankId },
+      keySource: KEY_ENV,
+      baseSource: "custom",
+    };
+  }
+  const alias = env[KEY_ALIAS]?.trim();
+  if (alias) {
+    if (!base || base.toLowerCase() === OFFICIAL_BASE_URL) {
+      return {
+        ok: true,
+        config: { apiKey: alias, baseUrl: OFFICIAL_BASE_URL, bankId },
+        keySource: KEY_ALIAS,
+        baseSource: "official_default",
+      };
+    }
+    return { ok: false, missing: [KEY_ENV], aliasBlocked: true };
+  }
+  const missing = [KEY_ENV];
+  if (!baseValid) missing.push(BASE_ENV);
+  return { ok: false, missing, aliasBlocked: false };
 }
 
 export function bankIdFrom(env: Env): string {
@@ -95,8 +131,13 @@ export function createHindsightClient(
         if (body !== undefined) init.body = JSON.stringify(body);
         const res = await fetchImpl(url, init);
         if (res.ok) return (await res.json()) as T;
-        const detail = (await res.text().catch(() => "")).slice(0, 300);
-        // Server-side log only; the caller gets a short, key-free message.
+        // Server-side log only; the caller gets a short, key-free message. The key is removed
+        // before the text is shortened, in case the provider echoes it back.
+        const detail = (await res.text().catch(() => ""))
+          .split(config.apiKey)
+          .join("[redacted]")
+          .replace(/Bearer\s+[^\s"',}]+/gi, "Bearer [redacted]")
+          .slice(0, 300);
         console.error(`[hindsight] ${method} ${new URL(url).pathname} -> ${res.status} ${detail}`);
         last = new HindsightError(`Hindsight answered ${res.status}`, res.status);
         if (!RETRYABLE.has(res.status)) throw last;
