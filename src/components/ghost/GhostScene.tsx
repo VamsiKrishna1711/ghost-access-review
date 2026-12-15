@@ -1,0 +1,231 @@
+import { Line, OrbitControls } from "@react-three/drei";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import * as THREE from "three";
+
+import type { RiskLevel } from "@/lib/ghost/types";
+
+import { GHOST_HEIGHT, buildGhostVoxels } from "./voxels";
+
+export type SceneNode = { grantId: string; label: string; level: RiskLevel };
+
+type Props = {
+  nodes: SceneNode[];
+  onSelect: (grantId: string) => void;
+  /** No orbiting or bobbing; the scene only redraws while it is dragged. */
+  still: boolean;
+  /** Bump to snap the camera back to its starting view. */
+  resetSignal: number;
+  onReady: () => void;
+  /** DOM labels owned by the stage; the scene only moves them to follow their node. */
+  labels: React.RefObject<Map<string, HTMLElement>>;
+};
+
+const VOXEL = 0.26;
+const INK = "#000000";
+const PAPER = "#ffffff";
+const CENTER_Y = 2.35;
+const TARGET: [number, number, number] = [0, CENTER_Y, 0];
+const ORBIT_SPEED = 0.14;
+const BOB = { amplitude: 0.12, speed: 1.1 };
+
+/** White face with an ink edge, so every voxel reads as a drawn pixel. */
+function usePixelTexture() {
+  return useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 32;
+    const g = c.getContext("2d");
+    if (g) {
+      g.fillStyle = INK;
+      g.fillRect(0, 0, 32, 32);
+      g.fillStyle = PAPER;
+      g.fillRect(2, 2, 28, 28);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.magFilter = THREE.NearestFilter;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+}
+
+function Ghost({ still }: { still: boolean }) {
+  const group = useRef<THREE.Group>(null);
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const voxels = useMemo(buildGhostVoxels, []);
+  const map = usePixelTexture();
+
+  useLayoutEffect(() => {
+    const m = mesh.current;
+    if (!m) return;
+    const dummy = new THREE.Object3D();
+    const white = new THREE.Color(PAPER);
+    const black = new THREE.Color(INK);
+    voxels.forEach((v, i) => {
+      dummy.position.set(v.x * VOXEL, (v.y - GHOST_HEIGHT / 2) * VOXEL, v.z * VOXEL);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+      m.setColorAt(i, v.eye ? black : white);
+    });
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }, [voxels]);
+
+  useFrame(({ clock }) => {
+    const g = group.current;
+    if (!g) return;
+    if (still) {
+      g.position.y = CENTER_Y;
+      g.rotation.z = 0;
+      return;
+    }
+    const t = clock.elapsedTime;
+    g.position.y = CENTER_Y + Math.sin(t * BOB.speed) * BOB.amplitude;
+    g.rotation.z = Math.sin(t * BOB.speed * 0.5) * 0.035;
+  });
+
+  return (
+    <group ref={group} position={[0, CENTER_Y, 0]}>
+      <instancedMesh ref={mesh} args={[undefined, undefined, voxels.length]} frustumCulled={false}>
+        <boxGeometry args={[VOXEL, VOXEL, VOXEL]} />
+        <meshLambertMaterial map={map} />
+      </instancedMesh>
+    </group>
+  );
+}
+
+function Nodes({ nodes, onSelect, still, labels }: Pick<Props, "nodes" | "onSelect" | "still" | "labels">) {
+  const ring = useRef<THREE.Group>(null);
+  const world = useMemo(() => new THREE.Vector3(), []);
+  const placed = useMemo(
+    () =>
+      nodes.map((n, i) => {
+        const angle = (i / Math.max(nodes.length, 1)) * Math.PI * 2 + 0.5;
+        const radius = 3.3 + (i % 2) * 0.4;
+        const y = CENTER_Y - 1.2 + ((i * 3) % 5) * 0.6;
+        return { ...n, pos: [Math.cos(angle) * radius, y, Math.sin(angle) * radius] as [number, number, number] };
+      }),
+    [nodes],
+  );
+  useFrame(({ camera, size }, delta) => {
+    const g = ring.current;
+    if (!g) return;
+    if (!still) g.rotation.y += Math.min(delta, 0.05) * ORBIT_SPEED;
+    g.updateMatrixWorld();
+    for (const n of placed) {
+      const el = labels.current.get(n.grantId);
+      if (!el) continue;
+      world.set(n.pos[0], n.pos[1], n.pos[2]).applyMatrix4(g.matrixWorld);
+      const depth = world.distanceTo(camera.position);
+      world.project(camera);
+      const x = (world.x * 0.5 + 0.5) * size.width;
+      const y = (-world.y * 0.5 + 0.5) * size.height;
+      el.style.visibility = world.z > 1 ? "hidden" : "visible";
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 16px)`;
+      el.style.zIndex = String(Math.max(1, Math.round(100 - depth * 4)));
+    }
+  });
+  return (
+    <group ref={ring}>
+      {placed.map((n) => {
+        const filled = n.level === "critical" || n.level === "high";
+        return (
+          <group key={n.grantId}>
+            <Line points={[TARGET, n.pos]} color={PAPER} lineWidth={1} dashed={!filled} dashSize={0.12} gapSize={0.1} />
+            <mesh
+              position={n.pos}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect(n.grantId);
+              }}
+              onPointerOver={() => (document.body.style.cursor = "pointer")}
+              onPointerOut={() => (document.body.style.cursor = "")}
+            >
+              <boxGeometry args={[0.26, 0.26, 0.26]} />
+              <meshBasicMaterial color={filled ? PAPER : INK} />
+            </mesh>
+            <lineSegments position={n.pos}>
+              <edgesGeometry args={[new THREE.BoxGeometry(0.3, 0.3, 0.3)]} />
+              <lineBasicMaterial color={PAPER} />
+            </lineSegments>
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function Rig({ resetSignal, onReady, still }: Pick<Props, "resetSignal" | "onReady" | "still">) {
+  const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
+  const { gl, invalidate, camera, size } = useThree();
+  const narrow = size.width / Math.max(size.height, 1) < 1.05;
+
+  useEffect(() => {
+    // Pull back on tall, narrow panels so the orbit stays in frame.
+    camera.position.set(0, 3.3, narrow ? 12.5 : 9.2);
+    const c = controls.current;
+    if (c) {
+      c.update();
+      c.saveState();
+    }
+    invalidate();
+  }, [camera, narrow, invalidate]);
+  const ready = useRef(false);
+
+  useEffect(() => {
+    // Let a vertical swipe scroll the page; a sideways drag still rotates the ghost.
+    gl.domElement.style.touchAction = "pan-y";
+  }, [gl]);
+
+  useEffect(() => {
+    if (resetSignal > 0) {
+      controls.current?.reset();
+      invalidate();
+    }
+  }, [resetSignal, invalidate]);
+
+  useEffect(() => invalidate(), [still, invalidate]);
+
+  useFrame(() => {
+    if (!ready.current) {
+      ready.current = true;
+      onReady();
+    }
+  });
+
+  return (
+    <OrbitControls
+      ref={controls}
+      makeDefault
+      target={TARGET}
+      enablePan={false}
+      enableZoom={false}
+      enableDamping={!still}
+      minPolarAngle={0.75}
+      maxPolarAngle={1.62}
+      rotateSpeed={0.8}
+    />
+  );
+}
+
+export default function GhostScene({ nodes, onSelect, still, resetSignal, onReady, labels }: Props) {
+  return (
+    <Canvas
+      flat
+      dpr={[1, 2]}
+      frameloop={still ? "demand" : "always"}
+      camera={{ position: [0, 3.3, 9.2], fov: 38, near: 0.1, far: 60 }}
+      gl={{ antialias: true, powerPreference: "low-power" }}
+      aria-label="3D voxel ghost surrounded by access nodes. Drag to rotate."
+      role="img"
+    >
+      <color attach="background" args={[INK]} />
+      <fog attach="fog" args={[INK, 10, 30]} />
+      <ambientLight intensity={1.0} />
+      <directionalLight position={[3, 4, 7]} intensity={2.6} />
+      <gridHelper args={[60, 60, PAPER, PAPER]} position={[0, 0, 0]} />
+      <Ghost still={still} />
+      <Nodes nodes={nodes} onSelect={onSelect} still={still} labels={labels} />
+      <Rig resetSignal={resetSignal} onReady={onReady} still={still} />
+    </Canvas>
+  );
+}
