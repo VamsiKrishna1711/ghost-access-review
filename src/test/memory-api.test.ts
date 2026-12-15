@@ -234,6 +234,87 @@ describe("indexing status contract", () => {
   });
 });
 
+describe("indexing status: only a verified, indexed document is confirmed", () => {
+  const BANK = "ghost-access-reviews";
+  const ID = "ga-evt-aaa";
+  const good = { id: ID, bank_id: BANK, memory_unit_count: 2 };
+  async function check(doc: unknown, op?: unknown) {
+    const { fn } = mockFetch((c) => {
+      if (c.url.includes("/operations/")) return op === undefined ? { status: 404 } : { json: op };
+      if (c.url.endsWith(`/documents/${ID}`))
+        return doc === undefined ? { status: 404 } : { json: doc };
+      return { status: 404 };
+    });
+    const r = await checkDocs(
+      { docs: [op === NONE ? { documentId: ID } : { documentId: ID, operationId: "op-1" }] },
+      { env: ENV, passcode: PASS, fetch: fn },
+    );
+    if (!r.ok) throw new Error(r.message);
+    return r.docs[0];
+  }
+  const NONE = Symbol("no operation id sent");
+  const done = { operation_id: "op-1", status: "completed" };
+
+  it("uses the bank the fixtures assume", () => {
+    expect(memoryStatus(ENV).bankId).toBe(BANK);
+  });
+
+  it("confirms a valid indexed document with no operation", async () => {
+    expect(await check(good, NONE)).toEqual({ documentId: ID, state: "confirmed", memoryUnits: 2 });
+  });
+
+  it("confirms with a completed operation, or one Hindsight no longer knows", async () => {
+    expect((await check(good, done))?.state).toBe("confirmed");
+    expect((await check(good, undefined))?.state).toBe("confirmed"); // operation 404
+    expect((await check(good, { operation_id: "op-1", status: "not_found" }))?.state).toBe(
+      "confirmed",
+    );
+  });
+
+  it.each([
+    ["missing document", undefined],
+    ["empty body", {}],
+    ["array body", [good]],
+    ["text body", "ok"],
+    ["no id", { memory_unit_count: 2 }],
+    ["another document's id", { ...good, id: "ga-evt-zzz" }],
+    ["another bank", { ...good, bank_id: "someone-else" }],
+    ["zero memories", { ...good, memory_unit_count: 0 }],
+    ["negative count", { ...good, memory_unit_count: -1 }],
+    ["count as text", { ...good, memory_unit_count: "2" }],
+    ["fractional count", { ...good, memory_unit_count: 1.5 }],
+    ["missing count", { id: ID, bank_id: BANK }],
+  ])("does not confirm: %s", async (_n, doc) => {
+    for (const op of [NONE, done]) {
+      const r = await check(doc, op);
+      expect(r).toEqual({ documentId: ID, state: "pending", memoryUnits: 0 });
+    }
+  });
+
+  it.each([
+    ["still queued", { operation_id: "op-1", status: "pending" }],
+    ["still processing", { operation_id: "op-1", status: "processing" }],
+    ["another operation's answer", { operation_id: "op-9", status: "completed" }],
+    ["unknown status", { operation_id: "op-1", status: "done-ish" }],
+    ["no status", { operation_id: "op-1" }],
+    ["empty body", {}],
+    ["array body", [done]],
+  ])("does not confirm an indexed document while its operation is %s", async (_n, op) => {
+    expect(await check(good, op)).toEqual({ documentId: ID, state: "pending", memoryUnits: 2 });
+  });
+
+  it.each([
+    ["failed", "LLM quota", "LLM quota"],
+    ["cancelled", null, "Indexing cancelled"],
+  ])(
+    "reports a %s operation as failed even if the document has memories",
+    async (status, msg, shown) => {
+      const r = await check(good, { operation_id: "op-1", status, error_message: msg });
+      expect(r).toEqual({ documentId: ID, state: "failed", memoryUnits: 2, error: shown });
+    },
+  );
+});
+
 describe("recall + reflect advice contract", () => {
   const routes = (recommendation: string) => (c: Call) =>
     c.url.endsWith("/memories/recall")

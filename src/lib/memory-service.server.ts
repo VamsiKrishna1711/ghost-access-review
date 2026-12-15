@@ -154,17 +154,55 @@ export async function retainDocs(input: RetainInput, deps: ServiceDeps): Promise
   }
 }
 
+type OpState =
+  /** No operation to wait for: none was given, or Hindsight no longer has a record of it. */
+  | { kind: "none" }
+  | { kind: "completed" }
+  | { kind: "running" }
+  | { kind: "failed"; error: string }
+  /** The answer was malformed or about another operation: never treated as finished. */
+  | { kind: "unknown" };
+const NO_OP: OpState = { kind: "none" };
+
+function readOperation(raw: unknown, operationId: string): OpState {
+  if (raw === null || raw === undefined) return NO_OP;
+  if (typeof raw !== "object" || Array.isArray(raw)) return { kind: "unknown" };
+  const o = raw as Record<string, unknown>;
+  const status = o["status"];
+  if (o["operation_id"] !== operationId || typeof status !== "string") return { kind: "unknown" };
+  if (status === "completed") return { kind: "completed" };
+  if (status === "pending" || status === "processing") return { kind: "running" };
+  if (status === "not_found") return NO_OP;
+  if (status === "failed" || status === "cancelled") {
+    const msg = o["error_message"];
+    return {
+      kind: "failed",
+      error: typeof msg === "string" && msg ? msg.slice(0, 200) : `Indexing ${status}`,
+    };
+  }
+  return { kind: "unknown" };
+}
+
+/** Memory units of a document, or 0 unless the answer is well-formed and about this document. */
+function indexedUnits(raw: unknown, documentId: string, bankId: string): number {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return 0;
+  const d = raw as Record<string, unknown>;
+  const units = d["memory_unit_count"];
+  if (d["id"] !== documentId) return 0;
+  if (d["bank_id"] !== undefined && d["bank_id"] !== bankId) return 0;
+  return typeof units === "number" && Number.isInteger(units) && units > 0 ? units : 0;
+}
+
 export async function checkDocs(input: CheckInput, deps: ServiceDeps): Promise<CheckResult> {
   const auth = authorize(deps);
   if (!auth.ok) return auth;
   const { client } = auth;
   try {
     const opIds = [...new Set(input.docs.flatMap((d) => (d.operationId ? [d.operationId] : [])))];
-    const ops = new Map<string, { status: string; error: string | null }>();
+    const ops = new Map<string, OpState>();
     await Promise.all(
       opIds.map(async (id) => {
-        const op = await client.getOperation(id);
-        if (op) ops.set(id, { status: op.status, error: op.error_message ?? null });
+        ops.set(id, readOperation(await client.getOperation(id), id));
       }),
     );
     const docs: DocCheck[] = [];
@@ -172,17 +210,17 @@ export async function checkDocs(input: CheckInput, deps: ServiceDeps): Promise<C
       const chunk = input.docs.slice(i, i + 8);
       const found = await Promise.all(chunk.map((d) => client.getDocument(d.documentId)));
       chunk.forEach((d, j) => {
-        const doc = found[j] ?? null;
-        const op = d.operationId ? ops.get(d.operationId) : undefined;
-        const units = doc?.memory_unit_count ?? 0;
-        if (op && (op.status === "failed" || op.status === "cancelled")) {
+        // Zero unless Hindsight returned this very document, in this bank, with a valid count.
+        const units = indexedUnits(found[j], d.documentId, client.bankId);
+        const op: OpState = d.operationId ? (ops.get(d.operationId) ?? { kind: "unknown" }) : NO_OP;
+        if (op.kind === "failed") {
           docs.push({
             documentId: d.documentId,
             state: "failed",
             memoryUnits: units,
-            error: op.error ? op.error.slice(0, 200) : `Indexing ${op.status}`,
+            error: op.error,
           });
-        } else if (doc && (units > 0 || !op || op.status === "completed")) {
+        } else if (units > 0 && (op.kind === "none" || op.kind === "completed")) {
           docs.push({ documentId: d.documentId, state: "confirmed", memoryUnits: units });
         } else {
           docs.push({ documentId: d.documentId, state: "pending", memoryUnits: units });
