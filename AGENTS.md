@@ -41,6 +41,6 @@ use the editor.
 - Hindsight is called only from `src/lib/hindsight.server.ts`, through `memory-service.server.ts`, whose `authorize()` guard runs first and fails closed. Never add a server function that reaches Hindsight without it. Why: no unguarded paid endpoint.
 - Server functions return typed `{ ok: false, code, message }` failures for provider errors; never return or log the API key.
 - Routes are `ssr: false` because all state is in browser storage; `useSyncExternalStore` server snapshots must not touch `window`.
-- three.js is imported only by `GhostScene.tsx`, lazy-loaded from `GhostStage.tsx`. Node labels are DOM buttons positioned by the scene, not drei `<Html>` (it logs React 19 unmount errors).
+- three.js is imported only by `GhostScene.tsx`, lazy-loaded from `GhostStage.tsx`. Node chips are DOM buttons in fixed side rails owned by `GhostStage` (never moved by the scene); the scene only re-aims one SVG leader line per node. Why: moving labels clipped and overlapped. Do not use drei `<Html>` (React 19 unmount errors).
 - Fonts are self-hosted in `src/assets/fonts` with `@font-face` in `src/styles.css`. Why: package CSS imports resolved font URLs wrongly.
 - Tests: `bunx vitest run --maxWorkers=2`.

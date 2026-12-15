@@ -1,4 +1,4 @@
-import { Line, OrbitControls } from "@react-three/drei";
+import { OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
@@ -17,8 +17,10 @@ type Props = {
   /** Bump to snap the camera back to its starting view. */
   resetSignal: number;
   onReady: () => void;
-  /** DOM labels owned by the stage; the scene only moves them to follow their node. */
+  /** DOM owned by the stage: fixed rail chips, and one SVG leader line per node that the scene re-aims each frame. */
   labels: React.RefObject<Map<string, HTMLElement>>;
+  lines: React.RefObject<Map<string, SVGLineElement>>;
+  overlay: React.RefObject<HTMLElement | null>;
 };
 
 const VOXEL = 0.26;
@@ -108,7 +110,9 @@ function Nodes({
   onSelect,
   still,
   labels,
-}: Pick<Props, "nodes" | "onSelect" | "still" | "labels">) {
+  lines,
+  overlay,
+}: Pick<Props, "nodes" | "onSelect" | "still" | "labels" | "lines" | "overlay">) {
   const ring = useRef<THREE.Group>(null);
   const world = useMemo(() => new THREE.Vector3(), []);
   const placed = useMemo(
@@ -129,17 +133,28 @@ function Nodes({
     if (!g) return;
     if (!still) g.rotation.y += Math.min(delta, 0.05) * ORBIT_SPEED;
     g.updateMatrixWorld();
+    const box = overlay.current?.getBoundingClientRect();
+    if (!box) return;
     for (const n of placed) {
-      const el = labels.current.get(n.grantId);
-      if (!el) continue;
-      world.set(n.pos[0], n.pos[1], n.pos[2]).applyMatrix4(g.matrixWorld);
-      const depth = world.distanceTo(camera.position);
-      world.project(camera);
-      const x = (world.x * 0.5 + 0.5) * size.width;
-      const y = (-world.y * 0.5 + 0.5) * size.height;
-      el.style.visibility = world.z > 1 ? "hidden" : "visible";
-      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 16px)`;
-      el.style.zIndex = String(Math.max(1, Math.round(100 - depth * 4)));
+      const chip = labels.current.get(n.grantId);
+      const line = lines.current.get(n.grantId);
+      if (!chip || !line) continue;
+      world.set(n.pos[0], n.pos[1], n.pos[2]).applyMatrix4(g.matrixWorld).project(camera);
+      // Draw the leader only while the cube is on its chip's side, so no line crosses the ghost.
+      const left = chip.dataset["side"] === "left";
+      if (world.z > 1 || (left ? world.x > -0.12 : world.x < 0.12)) {
+        line.style.visibility = "hidden";
+        continue;
+      }
+      // Chips never move; only the leader line follows the cube.
+      const r = chip.getBoundingClientRect();
+      const fromX = (left ? r.right : r.left) - box.left;
+      const fromY = r.top + r.height / 2 - box.top;
+      line.setAttribute("x1", fromX.toFixed(1));
+      line.setAttribute("y1", fromY.toFixed(1));
+      line.setAttribute("x2", ((world.x * 0.5 + 0.5) * size.width).toFixed(1));
+      line.setAttribute("y2", ((-world.y * 0.5 + 0.5) * size.height).toFixed(1));
+      line.style.visibility = "visible";
     }
   });
   return (
@@ -148,14 +163,6 @@ function Nodes({
         const filled = n.level === "critical" || n.level === "high";
         return (
           <group key={n.grantId}>
-            <Line
-              points={[TARGET, n.pos]}
-              color={PAPER}
-              lineWidth={1}
-              dashed={!filled}
-              dashSize={0.12}
-              gapSize={0.1}
-            />
             <mesh
               position={n.pos}
               onClick={(e) => {
@@ -239,6 +246,8 @@ export default function GhostScene({
   resetSignal,
   onReady,
   labels,
+  lines,
+  overlay,
 }: Props) {
   return (
     <Canvas
@@ -254,7 +263,14 @@ export default function GhostScene({
       <fog attach="fog" args={[INK, 10, 30]} />
       <gridHelper args={[60, 60, PAPER, PAPER]} position={[0, 0, 0]} />
       <Ghost still={still} />
-      <Nodes nodes={nodes} onSelect={onSelect} still={still} labels={labels} />
+      <Nodes
+        nodes={nodes}
+        onSelect={onSelect}
+        still={still}
+        labels={labels}
+        lines={lines}
+        overlay={overlay}
+      />
       <Rig resetSignal={resetSignal} onReady={onReady} still={still} />
     </Canvas>
   );

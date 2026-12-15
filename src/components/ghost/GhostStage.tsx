@@ -76,6 +76,8 @@ export function GhostStage({
   const [reset, setReset] = useState(0);
   const [ready, setReady] = useState(false);
   const labels = useRef(new Map<string, HTMLElement>());
+  const lines = useRef(new Map<string, SVGLineElement>());
+  const overlay = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setWebgl(hasWebGL());
@@ -112,6 +114,8 @@ export function GhostStage({
               resetSignal={reset}
               onReady={() => setReady(true)}
               labels={labels}
+              lines={lines}
+              overlay={overlay}
             />
           </Suspense>
         </SceneBoundary>
@@ -120,33 +124,65 @@ export function GhostStage({
       )}
 
       {webgl ? (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          {nodes.map((n) => {
-            const filled = n.level === "critical" || n.level === "high";
-            return (
-              <button
+        <div ref={overlay} className="pointer-events-none absolute inset-0 z-10">
+          <svg className="absolute inset-0 size-full text-background" aria-hidden="true">
+            {nodes.map((n) => (
+              <line
                 key={n.grantId}
-                type="button"
                 ref={(el) => {
-                  if (el) labels.current.set(n.grantId, el);
-                  else labels.current.delete(n.grantId);
+                  if (el) lines.current.set(n.grantId, el);
+                  else lines.current.delete(n.grantId);
                 }}
+                stroke="currentColor"
+                strokeWidth={1.5}
+                strokeDasharray={n.level === "critical" || n.level === "high" ? undefined : "5 4"}
                 style={{ visibility: "hidden" }}
-                onClick={() => onSelect(n.grantId)}
-                aria-label={`Open case ${n.grantId}: ${n.label}, ${n.level} risk`}
-                className={`label-mono pointer-events-auto absolute left-0 top-0 cursor-pointer whitespace-nowrap border-2 border-background px-1.5 py-1 font-semibold will-change-transform hover:outline-2 hover:outline-offset-2 hover:outline-background focus-visible:outline-background ${
-                  filled ? "bg-background text-foreground" : "bg-foreground text-background"
-                }`}
-              >
-                {n.grantId}
-                <span className="hidden sm:inline"> · {n.label}</span>
-              </button>
-            );
-          })}
+              />
+            ))}
+          </svg>
+          {/* Fixed rails inside safe bounds: clear of the caption above and the controls below. */}
+          {(["left", "right"] as const).map((side) => (
+            <ul
+              key={side}
+              className={`absolute bottom-16 top-14 flex flex-col justify-evenly gap-1 ${side === "left" ? "left-2 items-start sm:left-3" : "right-2 items-end sm:right-3"}`}
+            >
+              {nodes
+                .filter((_, i) => (i % 2 === 0) === (side === "left"))
+                .map((n) => {
+                  const filled = n.level === "critical" || n.level === "high";
+                  return (
+                    <li key={n.grantId}>
+                      <button
+                        type="button"
+                        data-side={side}
+                        ref={(el) => {
+                          if (el) labels.current.set(n.grantId, el);
+                          else labels.current.delete(n.grantId);
+                        }}
+                        onClick={() => onSelect(n.grantId)}
+                        aria-label={`Open case ${n.grantId}: ${n.label}, ${n.level} risk`}
+                        className={`group label-mono pointer-events-auto relative block cursor-pointer whitespace-nowrap border-2 border-background px-1.5 py-1.5 font-semibold hover:z-10 focus-visible:z-10 focus-visible:outline-background ${
+                          filled ? "bg-background text-foreground" : "bg-foreground text-background"
+                        }`}
+                      >
+                        {n.grantId}
+                        <span
+                          className={`absolute top-1/2 hidden max-w-[11rem] -translate-y-1/2 truncate border-2 border-background bg-foreground px-1.5 py-1.5 text-background group-hover:block group-focus-visible:block sm:max-w-xs ${
+                            side === "left" ? "left-full ml-1.5" : "right-full mr-1.5"
+                          }`}
+                        >
+                          {n.label} · {n.level}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+            </ul>
+          ))}
         </div>
       ) : null}
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-3">
         <p className="label-mono bg-foreground px-1.5 py-1 text-background">
           {nodes.length} access node{nodes.length === 1 ? "" : "s"} · click one to open its case
         </p>
@@ -157,7 +193,7 @@ export function GhostStage({
         ) : null}
       </div>
       {webgl ? (
-        <div className="absolute bottom-3 right-3 flex gap-2">
+        <div className="absolute bottom-3 right-3 z-20 flex gap-2">
           {!reduced ? (
             <button
               type="button"
@@ -178,7 +214,7 @@ export function GhostStage({
         </div>
       ) : null}
       {reduced && webgl ? (
-        <p className="label-mono absolute bottom-3 left-3 bg-foreground px-1.5 py-1 text-background">
+        <p className="label-mono absolute bottom-3 left-3 z-20 bg-foreground px-1.5 py-1 text-background">
           Reduced motion: still
         </p>
       ) : null}
