@@ -48,22 +48,31 @@ describe("guard: no unguarded paid endpoint", () => {
   it("fails closed when no passcode is configured on the server", async () => {
     const { fn } = mockFetch(() => ({}));
     const env = { ...ENV, GHOST_SYNC_PASSCODE: undefined };
-    const r = await retainDocs({ docs: docs().slice(0, 1) }, { env, passcode: "anything", fetch: fn });
+    const r = await retainDocs(
+      { docs: docs().slice(0, 1) },
+      { env, passcode: "anything", fetch: fn },
+    );
     expect(r).toMatchObject({ ok: false, code: "guard_not_configured" });
     expect(fn).not.toHaveBeenCalled();
   });
 
-  it.each([[null], [""], ["wrong"]])("rejects passcode %j without calling Hindsight", async (passcode) => {
-    const { fn } = mockFetch(() => ({}));
-    for (const r of [
-      await retainDocs({ docs: docs().slice(0, 1) }, { env: ENV, passcode, fetch: fn }),
-      await checkDocs({ docs: [{ documentId: "ga-evt-evt-0001" }] }, { env: ENV, passcode, fetch: fn }),
-      await remoteAdvice(adviceInput(false), { env: ENV, passcode, fetch: fn }),
-    ]) {
-      expect(r).toMatchObject({ ok: false, code: "unauthorized" });
-    }
-    expect(fn).not.toHaveBeenCalled();
-  });
+  it.each([[null], [""], ["wrong"]])(
+    "rejects passcode %j without calling Hindsight",
+    async (passcode) => {
+      const { fn } = mockFetch(() => ({}));
+      for (const r of [
+        await retainDocs({ docs: docs().slice(0, 1) }, { env: ENV, passcode, fetch: fn }),
+        await checkDocs(
+          { docs: [{ documentId: "ga-evt-evt-0001" }] },
+          { env: ENV, passcode, fetch: fn },
+        ),
+        await remoteAdvice(adviceInput(false), { env: ENV, passcode, fetch: fn }),
+      ]) {
+        expect(r).toMatchObject({ ok: false, code: "unauthorized" });
+      }
+      expect(fn).not.toHaveBeenCalled();
+    },
+  );
 
   it("reports missing Hindsight settings by name only", async () => {
     const env = { GHOST_SYNC_PASSCODE: PASS };
@@ -84,10 +93,23 @@ describe("guard: no unguarded paid endpoint", () => {
 describe("Hindsight retain contract", () => {
   it("creates the isolated bank, then retains documents with stable ids", async () => {
     const { fn, calls } = mockFetch((c) =>
-      c.method === "PUT" ? { json: {} } : { json: { success: true, bank_id: "b", items_count: 2, async: true, operation_id: "op-1" } },
+      c.method === "PUT"
+        ? { json: {} }
+        : {
+            json: {
+              success: true,
+              bank_id: "b",
+              items_count: 2,
+              async: true,
+              operation_id: "op-1",
+            },
+          },
     );
     const two = docs().slice(-2);
-    const r = await retainDocs({ docs: two }, { env: { ...ENV, HINDSIGHT_BANK_ID: "judges-bank" }, passcode: PASS, fetch: fn });
+    const r = await retainDocs(
+      { docs: two },
+      { env: { ...ENV, HINDSIGHT_BANK_ID: "judges-bank" }, passcode: PASS, fetch: fn },
+    );
 
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       "PUT https://hindsight.example.test/v1/default/banks/judges-bank",
@@ -104,13 +126,22 @@ describe("Hindsight retain contract", () => {
       tags: expect.arrayContaining(["ghost-access", "decision:escalate"]),
       metadata: expect.objectContaining({ event_id: "dec-abc", decision: "escalate" }),
     });
-    expect(r).toEqual({ ok: true, bankId: "judges-bank", accepted: two.map((d) => d.documentId), operationId: "op-1", async: true });
+    expect(r).toEqual({
+      ok: true,
+      bankId: "judges-bank",
+      accepted: two.map((d) => d.documentId),
+      operationId: "op-1",
+      async: true,
+    });
     expect(JSON.stringify(r)).not.toContain(KEY);
   });
 
   it("retries a transient upstream error, then reports failure without the key", async () => {
     const { fn } = mockFetch(() => ({ status: 503 }));
-    const r = await retainDocs({ docs: docs().slice(0, 1) }, { env: ENV, passcode: PASS, fetch: fn, retries: 2 });
+    const r = await retainDocs(
+      { docs: docs().slice(0, 1) },
+      { env: ENV, passcode: PASS, fetch: fn, retries: 2 },
+    );
     expect(fn).toHaveBeenCalledTimes(3);
     expect(r).toMatchObject({ ok: false, code: "upstream_error", status: 503 });
     expect(JSON.stringify(r)).not.toContain(KEY);
@@ -118,7 +149,10 @@ describe("Hindsight retain contract", () => {
 
   it("does not retry a rejected key", async () => {
     const { fn } = mockFetch(() => ({ status: 401 }));
-    const r = await retainDocs({ docs: docs().slice(0, 1) }, { env: ENV, passcode: PASS, fetch: fn, retries: 2 });
+    const r = await retainDocs(
+      { docs: docs().slice(0, 1) },
+      { env: ENV, passcode: PASS, fetch: fn, retries: 2 },
+    );
     expect(fn).toHaveBeenCalledTimes(1);
     expect(r).toMatchObject({ ok: false, code: "upstream_error", status: 401 });
   });
@@ -127,10 +161,14 @@ describe("Hindsight retain contract", () => {
 describe("indexing status contract", () => {
   it("separates confirmed, pending and failed documents", async () => {
     const { fn, calls } = mockFetch((c) => {
-      if (c.url.endsWith("/operations/op-ok")) return { json: { operation_id: "op-ok", status: "completed" } };
-      if (c.url.endsWith("/operations/op-run")) return { json: { operation_id: "op-run", status: "processing" } };
-      if (c.url.endsWith("/operations/op-bad")) return { json: { operation_id: "op-bad", status: "failed", error_message: "LLM quota" } };
-      if (c.url.endsWith("/documents/ga-evt-aaa")) return { json: { id: "ga-evt-aaa", memory_unit_count: 3 } };
+      if (c.url.endsWith("/operations/op-ok"))
+        return { json: { operation_id: "op-ok", status: "completed" } };
+      if (c.url.endsWith("/operations/op-run"))
+        return { json: { operation_id: "op-run", status: "processing" } };
+      if (c.url.endsWith("/operations/op-bad"))
+        return { json: { operation_id: "op-bad", status: "failed", error_message: "LLM quota" } };
+      if (c.url.endsWith("/documents/ga-evt-aaa"))
+        return { json: { id: "ga-evt-aaa", memory_unit_count: 3 } };
       return { status: 404 };
     });
     const r = await checkDocs(
@@ -155,12 +193,31 @@ describe("indexing status contract", () => {
 describe("recall + reflect advice contract", () => {
   const routes = (recommendation: string) => (c: Call) =>
     c.url.endsWith("/memories/recall")
-      ? { json: { results: [{ id: "m1", text: "Reviewer chose an exception for GA-1001", type: "experience", document_id: "ga-dec-dec-abc" }] } }
+      ? {
+          json: {
+            results: [
+              {
+                id: "m1",
+                text: "Reviewer chose an exception for GA-1001",
+                type: "experience",
+                document_id: "ga-dec-dec-abc",
+              },
+            ],
+          },
+        }
       : {
           json: {
             text: "Earlier the reviewer granted an exception on the same database.",
             structured_output: { recommendation, rationale: "precedent" },
-            based_on: { memories: [{ id: "m1", text: "Reviewer chose an exception for GA-1001", document_id: "ga-dec-dec-abc" }] },
+            based_on: {
+              memories: [
+                {
+                  id: "m1",
+                  text: "Reviewer chose an exception for GA-1001",
+                  document_id: "ga-dec-dec-abc",
+                },
+              ],
+            },
           },
         };
 
@@ -169,7 +226,10 @@ describe("recall + reflect advice contract", () => {
     const r = await remoteAdvice(adviceInput(false), { env: ENV, passcode: PASS, fetch: fn });
     const recall = calls.find((c) => c.url.endsWith("/memories/recall"));
     const reflect = calls.find((c) => c.url.endsWith("/reflect"));
-    expect(recall?.body).toMatchObject({ query: "Past decisions for prod-payments-db", tags: ["ghost-access"] });
+    expect(recall?.body).toMatchObject({
+      query: "Past decisions for prod-payments-db",
+      tags: ["ghost-access"],
+    });
     expect(reflect?.body).toMatchObject({
       include: { facts: {} },
       tags: ["ghost-access"],
@@ -198,9 +258,19 @@ describe("recall + reflect advice contract", () => {
   });
 
   it("does not invent a recommendation when the model returns none", async () => {
-    const { fn } = mockFetch((c) => (c.url.endsWith("/recall") ? { json: { results: [] } } : { json: { text: "I have no relevant memories." } }));
+    const { fn } = mockFetch((c) =>
+      c.url.endsWith("/recall")
+        ? { json: { results: [] } }
+        : { json: { text: "I have no relevant memories." } },
+    );
     const r = await remoteAdvice(adviceInput(false), { env: ENV, passcode: PASS, fetch: fn });
-    expect(r).toMatchObject({ ok: true, recommendation: null, modelRecommendation: null, citations: [], recalled: [] });
+    expect(r).toMatchObject({
+      ok: true,
+      recommendation: null,
+      modelRecommendation: null,
+      citations: [],
+      recalled: [],
+    });
   });
 });
 
@@ -210,8 +280,14 @@ describe("input contract", () => {
     expect(retainInputSchema.safeParse({ docs: [] }).success).toBe(false);
     expect(retainInputSchema.safeParse({ docs: docs().slice(0, 26) }).success).toBe(false);
     const d = docs()[0];
-    expect(retainInputSchema.safeParse({ docs: [{ ...d, documentId: "../../etc" }] }).success).toBe(false);
-    expect(checkInputSchema.safeParse({ docs: [{ documentId: "ga-evt-evt-0001" }] }).success).toBe(true);
-    expect(adviceInputSchema.safeParse({ ...adviceInput(true), baseline: "delete_everything" }).success).toBe(false);
+    expect(retainInputSchema.safeParse({ docs: [{ ...d, documentId: "../../etc" }] }).success).toBe(
+      false,
+    );
+    expect(checkInputSchema.safeParse({ docs: [{ documentId: "ga-evt-evt-0001" }] }).success).toBe(
+      true,
+    );
+    expect(
+      adviceInputSchema.safeParse({ ...adviceInput(true), baseline: "delete_everything" }).success,
+    ).toBe(false);
   });
 });

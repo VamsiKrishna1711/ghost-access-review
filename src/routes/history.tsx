@@ -8,7 +8,8 @@ import { documentIdFor } from "@/lib/ghost/memory-docs";
 import { useSyncState, useWorkspace } from "@/lib/ghost/store";
 import { EVENT_LABELS, type EventType } from "@/lib/ghost/types";
 
-const META = "The full append-only event ledger behind every Ghost Access case, with reviewer decisions.";
+const META =
+  "The full append-only event ledger behind every Ghost Access case, with reviewer decisions.";
 
 export const Route = createFileRoute("/history")({
   ssr: false,
@@ -35,7 +36,11 @@ function History() {
     const needle = q.toLowerCase();
     return [...ws.state.events]
       .reverse()
-      .filter((e) => (!type || e.type === type) && (!needle || `${e.id} ${e.actor} ${describeEvent(e)}`.toLowerCase().includes(needle)));
+      .filter(
+        (e) =>
+          (!type || e.type === type) &&
+          (!needle || `${e.id} ${e.actor} ${describeEvent(e)}`.toLowerCase().includes(needle)),
+      );
   }, [ws.state.events, type, q]);
   const decisions = ws.state.events.filter((e) => e.type === "decision.recorded").length;
 
@@ -49,18 +54,36 @@ function History() {
         </p>
         <label className="block">
           <span className="sr-only">Search events</span>
-          <input type="search" className="gfield" placeholder="Search id, actor, text…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input
+            type="search"
+            className="gfield"
+            placeholder="Search id, actor, text…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
         </label>
-        <select className="gfield lg:w-52" aria-label="Event type" value={type} onChange={(e) => setType(e.target.value as EventType | "")}>
+        <select
+          className="gfield lg:w-52"
+          aria-label="Event type"
+          value={type}
+          onChange={(e) => setType(e.target.value as EventType | "")}
+        >
           <option value="">All event types</option>
           {(Object.keys(EVENT_LABELS) as EventType[]).map((t) => (
-            <option key={t} value={t}>{EVENT_LABELS[t]}</option>
+            <option key={t} value={t}>
+              {EVENT_LABELS[t]}
+            </option>
           ))}
         </select>
         <button
           type="button"
           className="gbtn"
-          onClick={() => downloadText(`ghost-access-ledger-${ws.now.toISOString().slice(0, 10)}.json`, JSON.stringify(buildExport(ws.state.events, new Date()), null, 2))}
+          onClick={() =>
+            downloadText(
+              `ghost-access-ledger-${ws.now.toISOString().slice(0, 10)}.json`,
+              JSON.stringify(buildExport(ws.state.events, new Date()), null, 2),
+            )
+          }
         >
           Export JSON
         </button>
@@ -71,16 +94,23 @@ function History() {
       ) : (
         <ol className="mt-6 border-[3px] border-foreground shadow-brut">
           {events.map((e) => (
-            <li key={e.id} className="grid gap-x-4 gap-y-1 border-b-2 border-foreground p-3 last:border-b-0 md:grid-cols-[11rem_12rem_minmax(0,1fr)_auto]">
+            <li
+              key={e.id}
+              className="grid gap-x-4 gap-y-1 border-b-2 border-foreground p-3 last:border-b-0 md:grid-cols-[11rem_12rem_minmax(0,1fr)_auto]"
+            >
               <p className="label-mono font-semibold">{fmtStamp(e.at)}</p>
               <div>
                 <Tag solid={e.type === "decision.recorded"}>{EVENT_LABELS[e.type]}</Tag>
               </div>
               <div className="min-w-0">
                 <p className="text-sm">{describeEvent(e)}</p>
-                <p className="label-mono mt-1 text-muted-foreground">[{e.id}] · by {e.actor}</p>
+                <p className="label-mono mt-1 text-muted-foreground">
+                  [{e.id}] · by {e.actor}
+                </p>
               </div>
-              <div><SyncBadge sync={sync.docs[documentIdFor(e)]} /></div>
+              <div>
+                <SyncBadge sync={sync.docs[documentIdFor(e)]} />
+              </div>
             </li>
           ))}
         </ol>

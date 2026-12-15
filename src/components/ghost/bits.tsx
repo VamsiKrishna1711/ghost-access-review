@@ -2,7 +2,12 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import type { DocSync } from "@/lib/ghost/store";
-import { DECISION_LABELS, type LedgerEvent, type Recommendation, type RiskLevel } from "@/lib/ghost/types";
+import {
+  DECISION_LABELS,
+  type LedgerEvent,
+  type Recommendation,
+  type RiskLevel,
+} from "@/lib/ghost/types";
 
 const RISK_STYLE: Record<RiskLevel, string> = {
   critical: "bg-foreground text-background border-foreground",
@@ -27,7 +32,15 @@ export function RiskBadge({ level, className }: { level: RiskLevel; className?: 
   );
 }
 
-export function Tag({ children, solid, className }: { children: ReactNode; solid?: boolean; className?: string }) {
+export function Tag({
+  children,
+  solid,
+  className,
+}: {
+  children: ReactNode;
+  solid?: boolean;
+  className?: string;
+}) {
   return (
     <span
       className={cn(
@@ -45,7 +58,12 @@ export function Tag({ children, solid, className }: { children: ReactNode; solid
 export function SyncBadge({ sync }: { sync: DocSync | null | undefined }) {
   if (!sync) return <Tag className="border-dashed">Local only</Tag>;
   if (sync.status === "confirmed") return <Tag solid>Remote ✓ confirmed</Tag>;
-  if (sync.status === "pending") return <Tag className="hatch [&]:text-foreground"><span className="bg-background px-1">Indexing…</span></Tag>;
+  if (sync.status === "pending")
+    return (
+      <Tag className="hatch [&]:text-foreground">
+        <span className="bg-background px-1">Indexing…</span>
+      </Tag>
+    );
   return <Tag className="border-[3px]">Sync error</Tag>;
 }
 
@@ -53,7 +71,15 @@ export function RecLabel({ rec }: { rec: Recommendation }) {
   return <span className="font-extrabold uppercase tracking-tight">{DECISION_LABELS[rec]}</span>;
 }
 
-export function SectionTitle({ index, children, aside }: { index: string; children: ReactNode; aside?: ReactNode }) {
+export function SectionTitle({
+  index,
+  children,
+  aside,
+}: {
+  index: string;
+  children: ReactNode;
+  aside?: ReactNode;
+}) {
   return (
     <div className="mb-3 flex items-end justify-between gap-3 border-b-[3px] border-foreground pb-1.5">
       <h3 className="flex items-baseline gap-2 text-lg font-black uppercase tracking-tight">
@@ -87,7 +113,15 @@ export function describeEvent(e: LedgerEvent): string {
 export const fmtDay = (iso: string) => iso.slice(0, 10);
 export const fmtStamp = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)}Z`;
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
   return (
     <label className="block">
       <span className="label-mono mb-1 block font-semibold">{label}</span>

@@ -39,6 +39,12 @@ export function decide(
   if (opts.until) payload.exceptionUntil = opts.until;
   return [
     ...events,
-    { id: opts.id ?? `dec-${grantId}-${events.length}`, at: opts.at ?? "2026-12-15T12:30:00.000Z", actor: "tester", type: "decision.recorded", payload },
+    {
+      id: opts.id ?? `dec-${grantId}-${events.length}`,
+      at: opts.at ?? "2026-12-15T12:30:00.000Z",
+      actor: "tester",
+      type: "decision.recorded",
+      payload,
+    },
   ];
 }

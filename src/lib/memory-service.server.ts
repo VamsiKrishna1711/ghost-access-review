@@ -28,7 +28,12 @@ const TAG = "ghost-access";
 const RECS: readonly Rec[] = ["recommend_removal", "temporary_exception", "escalate", "keep"];
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-export type ServiceDeps = { env: Env; passcode: string | null | undefined; fetch?: FetchLike; retries?: number };
+export type ServiceDeps = {
+  env: Env;
+  passcode: string | null | undefined;
+  fetch?: FetchLike;
+  retries?: number;
+};
 
 export function memoryStatus(env: Env): MemoryStatus {
   const cfg = readHindsightConfig(env);
@@ -204,7 +209,8 @@ export async function remoteAdvice(input: AdviceInput, deps: ServiceDeps): Promi
       client.reflect(buildAdvicePrompt(input), [TAG], ADVICE_SCHEMA),
     ]);
     const raw = reflect.structured_output?.["recommendation"];
-    const model = typeof raw === "string" && (RECS as readonly string[]).includes(raw) ? (raw as Rec) : null;
+    const model =
+      typeof raw === "string" && (RECS as readonly string[]).includes(raw) ? (raw as Rec) : null;
     // The hard-expiry rule is enforced here, on the server, after the model answers.
     const overridden = input.hardExpiry && model !== null && model !== "recommend_removal";
     return {

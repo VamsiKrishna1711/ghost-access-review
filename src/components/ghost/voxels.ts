@@ -28,8 +28,12 @@ export function buildGhostVoxels(): Voxel[] {
       for (let z = -5; z <= 5; z++) {
         if (!solid(x, y, z)) continue;
         const exposed =
-          !solid(x + 1, y, z) || !solid(x - 1, y, z) || !solid(x, y + 1, z) ||
-          !solid(x, y - 1, z) || !solid(x, y, z + 1) || !solid(x, y, z - 1);
+          !solid(x + 1, y, z) ||
+          !solid(x - 1, y, z) ||
+          !solid(x, y + 1, z) ||
+          !solid(x, y - 1, z) ||
+          !solid(x, y, z + 1) ||
+          !solid(x, y, z - 1);
         if (!exposed) continue;
         const front = !solid(x, y, z + 1);
         out.push({ x, y, z, eye: front && eyeCols.has(x) && y >= 7 && y <= 9 });

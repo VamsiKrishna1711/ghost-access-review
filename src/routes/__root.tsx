@@ -83,9 +83,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Ghost Access — access review for forgotten privileges" },
-      { name: "description", content: "Ghost Access finds privileges people still hold after the reason for them has gone, and helps a reviewer decide what to do with each one." },
-            { property: "og:title", content: "Ghost Access" },
-      { property: "og:description", content: "Ghost Access finds privileges people still hold after the reason for them has gone, and helps a reviewer decide what to do with each one." },
+      {
+        name: "description",
+        content:
+          "Ghost Access finds privileges people still hold after the reason for them has gone, and helps a reviewer decide what to do with each one.",
+      },
+      { property: "og:title", content: "Ghost Access" },
+      {
+        property: "og:description",
+        content:
+          "Ghost Access finds privileges people still hold after the reason for them has gone, and helps a reviewer decide what to do with each one.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -130,7 +138,8 @@ function RootComponent() {
         </main>
         <footer className="border-t-[3px] border-foreground px-4 py-3 sm:px-6">
           <p className="label-mono mx-auto max-w-[1500px]">
-            Ghost Access advises reviewers. It never changes access in any system. Demo ledger is synthetic.
+            Ghost Access advises reviewers. It never changes access in any system. Demo ledger is
+            synthetic.
           </p>
         </footer>
       </div>
@@ -138,7 +147,8 @@ function RootComponent() {
         position="bottom-left"
         toastOptions={{
           classNames: {
-            toast: "!rounded-none !border-[3px] !border-foreground !bg-background !text-foreground !shadow-brut !font-sans",
+            toast:
+              "!rounded-none !border-[3px] !border-foreground !bg-background !text-foreground !shadow-brut !font-sans",
             title: "!font-extrabold !uppercase",
             description: "!text-foreground",
           },

@@ -46,7 +46,9 @@ describe("risk engine", () => {
 
   it("rates a transferred, dormant super admin high", () => {
     const a = level("GA-1006");
-    expect(a.signals.map((s) => s.code)).toEqual(expect.arrayContaining(["ROLE_TRANSFER", "DORMANT", "PRIVILEGED"]));
+    expect(a.signals.map((s) => s.code)).toEqual(
+      expect.arrayContaining(["ROLE_TRANSFER", "DORMANT", "PRIVILEGED"]),
+    );
     expect(a.level).toBe("high");
     expect(a.baseline).toBe("recommend_removal");
   });

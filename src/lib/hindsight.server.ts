@@ -73,7 +73,12 @@ export function createHindsightClient(
   const backoffMs = opts.backoffMs ?? 400;
   const bank = `${config.baseUrl}/v1/default/banks/${encodeURIComponent(config.bankId)}`;
 
-  async function call<T>(method: string, url: string, body?: unknown, timeoutMs = 25_000): Promise<T> {
+  async function call<T>(
+    method: string,
+    url: string,
+    body?: unknown,
+    timeoutMs = 25_000,
+  ): Promise<T> {
     let last: HindsightError | null = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (attempt > 0) await new Promise((r) => setTimeout(r, backoffMs * 2 ** (attempt - 1)));
@@ -101,9 +106,16 @@ export function createHindsightClient(
           last = err;
           continue;
         }
-        const timeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-        console.error(`[hindsight] ${method} ${new URL(url).pathname} failed: ${timeout ? "timeout" : "network"}`);
-        last = new HindsightError(timeout ? "Hindsight did not answer in time" : "Could not reach Hindsight", 0, timeout);
+        const timeout =
+          err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+        console.error(
+          `[hindsight] ${method} ${new URL(url).pathname} failed: ${timeout ? "timeout" : "network"}`,
+        );
+        last = new HindsightError(
+          timeout ? "Hindsight did not answer in time" : "Could not reach Hindsight",
+          0,
+          timeout,
+        );
       }
     }
     throw last ?? new HindsightError("Could not reach Hindsight", 0);

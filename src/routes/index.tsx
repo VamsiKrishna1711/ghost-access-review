@@ -29,9 +29,17 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Review queue — Ghost Access" },
-      { name: "description", content: "Stale and forgotten privileges ranked by risk, each with the evidence and a clear reason." },
+      {
+        name: "description",
+        content:
+          "Stale and forgotten privileges ranked by risk, each with the evidence and a clear reason.",
+      },
       { property: "og:title", content: "Review queue — Ghost Access" },
-      { property: "og:description", content: "Stale and forgotten privileges ranked by risk, each with the evidence and a clear reason." },
+      {
+        property: "og:description",
+        content:
+          "Stale and forgotten privileges ranked by risk, each with the evidence and a clear reason.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -52,8 +60,12 @@ function Review() {
   const navigate = Route.useNavigate();
   const [adding, setAdding] = useState(false);
 
-  const show = SHOW.some((s) => s.id === search.show) ? (search.show as (typeof SHOW)[number]["id"]) : "queue";
-  const risk = (RISK_LEVELS as readonly string[]).includes(search.risk ?? "") ? (search.risk as RiskLevel) : null;
+  const show = SHOW.some((s) => s.id === search.show)
+    ? (search.show as (typeof SHOW)[number]["id"])
+    : "queue";
+  const risk = (RISK_LEVELS as readonly string[]).includes(search.risk ?? "")
+    ? (search.risk as RiskLevel)
+    : null;
   const q = (search.q ?? "").toLowerCase();
 
   const setSearch = (patch: Partial<Record<keyof ReviewSearch, string | null>>) =>
@@ -79,7 +91,15 @@ function Review() {
         if (show === "decided" && !(r.c.status === "decided" && !r.a.needsReview)) return false;
         if (risk && r.a.level !== risk) return false;
         if (!q) return true;
-        return [r.c.grantId, r.c.personName, r.c.personId, r.c.resource, r.c.privilege, r.c.currentTeam, r.a.headline]
+        return [
+          r.c.grantId,
+          r.c.personName,
+          r.c.personId,
+          r.c.resource,
+          r.c.privilege,
+          r.c.currentTeam,
+          r.a.headline,
+        ]
           .join(" ")
           .toLowerCase()
           .includes(q);
@@ -90,10 +110,18 @@ function Review() {
   const active = ws.rows.find((r) => r.c.grantId === search.case) ?? null;
   const counts = useMemo(() => {
     const by = (l: RiskLevel) => ws.queue.filter((r) => r.a.level === l).length;
-    return { critical: by("critical"), high: by("high"), medium: by("medium"), hard: ws.queue.filter((r) => r.a.hardExpiry).length };
+    return {
+      critical: by("critical"),
+      high: by("high"),
+      medium: by("medium"),
+      hard: ws.queue.filter((r) => r.a.hardExpiry).length,
+    };
   }, [ws.queue]);
   const nodes = useMemo(
-    () => ws.queue.slice(0, 7).map((r) => ({ grantId: r.c.grantId, label: r.c.resource, level: r.a.level })),
+    () =>
+      ws.queue
+        .slice(0, 7)
+        .map((r) => ({ grantId: r.c.grantId, label: r.c.resource, level: r.a.level })),
     [ws.queue],
   );
   const first = ws.queue[0];
@@ -116,7 +144,9 @@ function Review() {
           </div>
           <div>
             <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-4 border-t-[3px] border-foreground pt-4">
-              <p className="display text-8xl sm:text-9xl" data-testid="finding-count">{ws.queue.length}</p>
+              <p className="display text-8xl sm:text-9xl" data-testid="finding-count">
+                {ws.queue.length}
+              </p>
               <div className="pb-1">
                 <p className="text-xl font-black uppercase leading-none tracking-tight">
                   active finding{ws.queue.length === 1 ? "" : "s"}
@@ -128,13 +158,22 @@ function Review() {
               </div>
             </div>
             <div className="mt-6 flex flex-wrap gap-4">
-              <button type="button" className="gbtn gbtn-primary" disabled={!first} onClick={() => first && openCase(first.c.grantId)}>
+              <button
+                type="button"
+                className="gbtn gbtn-primary"
+                disabled={!first}
+                onClick={() => first && openCase(first.c.grantId)}
+              >
                 {first ? "Start review →" : "Queue clear"}
               </button>
-              <button type="button" className="gbtn" onClick={() => setAdding(true)}>+ Add event</button>
+              <button type="button" className="gbtn" onClick={() => setAdding(true)}>
+                + Add event
+              </button>
             </div>
             <p className="label-mono mt-5 text-muted-foreground">
-              {sync.enabled ? "Hindsight sync on · rules still decide risk" : "Deterministic mode · fixed rules · no AI called"}
+              {sync.enabled
+                ? "Hindsight sync on · rules still decide risk"
+                : "Deterministic mode · fixed rules · no AI called"}
             </p>
           </div>
         </div>
@@ -145,7 +184,9 @@ function Review() {
 
       <section className="mt-14" aria-labelledby="queue-title">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b-[3px] border-foreground pb-3">
-          <h2 id="queue-title" className="display text-5xl sm:text-6xl">Review queue</h2>
+          <h2 id="queue-title" className="display text-5xl sm:text-6xl">
+            Review queue
+          </h2>
           <p className="label-mono">
             {visible.length} shown · {ws.rows.length} grants in ledger
           </p>
@@ -177,10 +218,17 @@ function Review() {
           </div>
           <label className="block">
             <span className="sr-only">Risk level</span>
-            <select className="gfield lg:w-44" value={risk ?? ""} onChange={(e) => setSearch({ risk: e.target.value || null })} aria-label="Risk level">
+            <select
+              className="gfield lg:w-44"
+              value={risk ?? ""}
+              onChange={(e) => setSearch({ risk: e.target.value || null })}
+              aria-label="Risk level"
+            >
               <option value="">All risk levels</option>
               {RISK_LEVELS.map((l) => (
-                <option key={l} value={l}>{l}</option>
+                <option key={l} value={l}>
+                  {l}
+                </option>
               ))}
             </select>
           </label>
@@ -189,14 +237,20 @@ function Review() {
         {visible.length === 0 ? (
           <div className="brut mt-6 p-6">
             <p className="text-2xl font-black uppercase tracking-tight">
-              {ws.queue.length === 0 && show === "queue" && !q && !risk ? "Nothing waiting for review." : "No grants match these filters."}
+              {ws.queue.length === 0 && show === "queue" && !q && !risk
+                ? "Nothing waiting for review."
+                : "No grants match these filters."}
             </p>
             <p className="mt-2 text-sm">
               {ws.queue.length === 0 && show === "queue" && !q && !risk
                 ? "Every flagged grant has a standing decision. New evidence or a lapsed exception will bring a case back."
                 : "Clear the search or pick another view."}
             </p>
-            <button type="button" className="gbtn gbtn-sm mt-4" onClick={() => setSearch({ q: null, risk: null, show: "all" })}>
+            <button
+              type="button"
+              className="gbtn gbtn-sm mt-4"
+              onClick={() => setSearch({ q: null, risk: null, show: "all" })}
+            >
               Show all grants
             </button>
           </div>
@@ -205,7 +259,9 @@ function Review() {
             <thead className="hidden bg-foreground text-background md:table-header-group">
               <tr>
                 {["Risk", "Person · grant", "Resource", "Why", "Recommendation", ""].map((h) => (
-                  <th key={h} scope="col" className="label-mono px-3 py-2.5 font-semibold">{h || <span className="sr-only">Open</span>}</th>
+                  <th key={h} scope="col" className="label-mono px-3 py-2.5 font-semibold">
+                    {h || <span className="sr-only">Open</span>}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -242,17 +298,28 @@ function QueueRow({ r, onOpen }: { r: CaseRow; onOpen: () => void }) {
       </td>
       <td className={cell}>
         <p className="text-lg font-black uppercase leading-none tracking-tight">{c.personName}</p>
-        <p className="label-mono mt-1 text-muted-foreground">{c.grantId} · {c.personId} · {c.currentTeam}</p>
+        <p className="label-mono mt-1 text-muted-foreground">
+          {c.grantId} · {c.personId} · {c.currentTeam}
+        </p>
       </td>
       <td className={cell}>
         <p className="break-all font-mono text-sm font-semibold">{c.resource}</p>
-        <p className="label-mono mt-1">{c.privilege}{c.expiresAt ? ` · exp ${c.expiresAt}` : " · no expiry"}</p>
+        <p className="label-mono mt-1">
+          {c.privilege}
+          {c.expiresAt ? ` · exp ${c.expiresAt}` : " · no expiry"}
+        </p>
       </td>
       <td className={`${cell} md:max-w-md`}>
         <p className="text-sm">{a.headline}</p>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {a.signals.map((s) => (
-            <Tag key={s.code} solid={Boolean(s.hard)} className={s.mitigating ? "border-dashed" : ""}>{SIGNAL_LABELS[s.code]}</Tag>
+            <Tag
+              key={s.code}
+              solid={Boolean(s.hard)}
+              className={s.mitigating ? "border-dashed" : ""}
+            >
+              {SIGNAL_LABELS[s.code]}
+            </Tag>
           ))}
         </div>
       </td>
@@ -260,17 +327,25 @@ function QueueRow({ r, onOpen }: { r: CaseRow; onOpen: () => void }) {
         {decided && c.lastDecision ? (
           <>
             <p className="label-mono text-muted-foreground">Decided</p>
-            <p className="text-sm"><RecLabel rec={c.lastDecision.payload.decision} /></p>
+            <p className="text-sm">
+              <RecLabel rec={c.lastDecision.payload.decision} />
+            </p>
           </>
         ) : (
           <>
-            <p className="text-sm"><RecLabel rec={m.recommendation} /></p>
+            <p className="text-sm">
+              <RecLabel rec={m.recommendation} />
+            </p>
             {m.altered ? (
-              <p className="label-mono mt-1">Memory changed it from “{a.baseline.replace("_", " ")}”</p>
+              <p className="label-mono mt-1">
+                Memory changed it from “{a.baseline.replace("_", " ")}”
+              </p>
             ) : m.blockedByHardExpiry ? (
               <p className="label-mono mt-1">Hard expiry · memory not applied</p>
             ) : m.matches.length ? (
-              <p className="label-mono mt-1">Matches {m.matches.length} past decision{m.matches.length === 1 ? "" : "s"}</p>
+              <p className="label-mono mt-1">
+                Matches {m.matches.length} past decision{m.matches.length === 1 ? "" : "s"}
+              </p>
             ) : (
               <p className="label-mono mt-1 text-muted-foreground">Rules only</p>
             )}

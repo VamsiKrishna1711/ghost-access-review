@@ -1,7 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
 
-import { PASSCODE_HEADER, adviceInputSchema, checkInputSchema, retainInputSchema } from "./memory-contract";
+import {
+  PASSCODE_HEADER,
+  adviceInputSchema,
+  checkInputSchema,
+  retainInputSchema,
+} from "./memory-contract";
 import { checkDocs, memoryStatus, remoteAdvice, retainDocs } from "./memory-service.server";
 
 const deps = () => ({ env: process.env, passcode: getRequestHeader(PASSCODE_HEADER) ?? null });

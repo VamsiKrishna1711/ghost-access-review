@@ -1,4 +1,5 @@
 <!-- LOVABLE:BEGIN -->
+
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
 > published git history — force pushing, or rebasing/amending/squashing commits
@@ -27,4 +28,19 @@ use the editor.
   `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
+
 <!-- LOVABLE:END -->
+
+## Ghost Access rules
+
+- Domain logic lives in `src/lib/ghost/*` as pure TypeScript (no React, no three.js, no storage) so it stays unit-testable; only `store.ts` touches browser storage.
+- Cases are never stored: always rebuild them from the event log with `buildCases`. Why: the ledger is event-sourced and append-only.
+- Every ledger write goes through `appendEvent` (validates the whole log). Never edit or delete a single event.
+- Risk weights and thresholds are named constants in `risk.ts` (`RULES`); learning thresholds in `learning.ts` (`LEARNING`). Change values there and update `src/test/`.
+- A hard expiry must stay "recommend_removal" in three places: `learning.ts`, the reflect prompt, and `remoteAdvice` on the server. Keep all three.
+- Hindsight is called only from `src/lib/hindsight.server.ts`, through `memory-service.server.ts`, whose `authorize()` guard runs first and fails closed. Never add a server function that reaches Hindsight without it. Why: no unguarded paid endpoint.
+- Server functions return typed `{ ok: false, code, message }` failures for provider errors; never return or log the API key.
+- Routes are `ssr: false` because all state is in browser storage; `useSyncExternalStore` server snapshots must not touch `window`.
+- three.js is imported only by `GhostScene.tsx`, lazy-loaded from `GhostStage.tsx`. Node labels are DOM buttons positioned by the scene, not drei `<Html>` (it logs React 19 unmount errors).
+- Fonts are self-hosted in `src/assets/fonts` with `@font-face` in `src/styles.css`. Why: package CSS imports resolved font URLs wrongly.
+- Tests: `bunx vitest run --maxWorkers=2`.

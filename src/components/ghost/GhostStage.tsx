@@ -5,7 +5,10 @@ import type { SceneNode } from "./GhostScene";
 
 const GhostScene = lazy(() => import("./GhostScene"));
 
-class SceneBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+class SceneBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { failed: boolean }
+> {
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -24,15 +27,33 @@ function hasWebGL(): boolean {
   }
 }
 
-function StaticGhost({ nodes, onSelect, note }: { nodes: SceneNode[]; onSelect: (id: string) => void; note: string }) {
+function StaticGhost({
+  nodes,
+  onSelect,
+  note,
+}: {
+  nodes: SceneNode[];
+  onSelect: (id: string) => void;
+  note: string;
+}) {
   return (
-    <div className="scene-floor absolute inset-0 flex flex-col items-center justify-center gap-5 p-6 text-background" data-testid="ghost-fallback">
-      <GhostMark className="h-40 w-40 text-background sm:h-56 sm:w-56" eyes="var(--color-foreground)" />
+    <div
+      className="scene-floor absolute inset-0 flex flex-col items-center justify-center gap-5 p-6 text-background"
+      data-testid="ghost-fallback"
+    >
+      <GhostMark
+        className="h-40 w-40 text-background sm:h-56 sm:w-56"
+        eyes="var(--color-foreground)"
+      />
       <p className="label-mono bg-foreground px-2 py-1 text-center">{note}</p>
       <ul className="flex max-w-xl flex-wrap justify-center gap-2">
         {nodes.map((n) => (
           <li key={n.grantId}>
-            <button type="button" className="gbtn gbtn-sm gbtn-invert" onClick={() => onSelect(n.grantId)}>
+            <button
+              type="button"
+              className="gbtn gbtn-sm gbtn-invert"
+              onClick={() => onSelect(n.grantId)}
+            >
               {n.grantId} · {n.label}
             </button>
           </li>
@@ -42,7 +63,13 @@ function StaticGhost({ nodes, onSelect, note }: { nodes: SceneNode[]; onSelect: 
   );
 }
 
-export function GhostStage({ nodes, onSelect }: { nodes: SceneNode[]; onSelect: (id: string) => void }) {
+export function GhostStage({
+  nodes,
+  onSelect,
+}: {
+  nodes: SceneNode[];
+  onSelect: (id: string) => void;
+}) {
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const [reduced, setReduced] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -61,12 +88,16 @@ export function GhostStage({ nodes, onSelect }: { nodes: SceneNode[]; onSelect: 
 
   const still = reduced || paused;
   const fallback = (
-    <StaticGhost nodes={nodes} onSelect={onSelect} note="3D view unavailable here — static view, same cases" />
+    <StaticGhost
+      nodes={nodes}
+      onSelect={onSelect}
+      note="3D view unavailable here — static view, same cases"
+    />
   );
 
   return (
     <div
-      className="relative h-[400px] overflow-hidden border-[3px] border-foreground bg-foreground shadow-brut sm:h-[480px] lg:h-full lg:min-h-[560px]"
+      className="relative isolate h-[400px] overflow-hidden border-[3px] border-foreground bg-foreground shadow-brut sm:h-[480px] lg:h-full lg:min-h-[560px]"
       data-scene-ready={ready ? "true" : undefined}
     >
       {webgl === null ? (
@@ -74,7 +105,14 @@ export function GhostStage({ nodes, onSelect }: { nodes: SceneNode[]; onSelect: 
       ) : webgl ? (
         <SceneBoundary fallback={fallback}>
           <Suspense fallback={<div className="scene-floor absolute inset-0" aria-hidden="true" />}>
-            <GhostScene nodes={nodes} onSelect={onSelect} still={still} resetSignal={reset} onReady={() => setReady(true)} labels={labels} />
+            <GhostScene
+              nodes={nodes}
+              onSelect={onSelect}
+              still={still}
+              resetSignal={reset}
+              onReady={() => setReady(true)}
+              labels={labels}
+            />
           </Suspense>
         </SceneBoundary>
       ) : (
@@ -100,7 +138,8 @@ export function GhostStage({ nodes, onSelect }: { nodes: SceneNode[]; onSelect: 
                   filled ? "bg-background text-foreground" : "bg-foreground text-background"
                 }`}
               >
-                {n.grantId} · {n.label}
+                {n.grantId}
+                <span className="hidden sm:inline"> · {n.label}</span>
               </button>
             );
           })}
@@ -112,23 +151,36 @@ export function GhostStage({ nodes, onSelect }: { nodes: SceneNode[]; onSelect: 
           {nodes.length} access node{nodes.length === 1 ? "" : "s"} · click one to open its case
         </p>
         {webgl ? (
-          <p className="label-mono hidden bg-foreground px-1.5 py-1 text-background sm:block">Drag to rotate</p>
+          <p className="label-mono hidden bg-foreground px-1.5 py-1 text-background sm:block">
+            Drag to rotate
+          </p>
         ) : null}
       </div>
       {webgl ? (
         <div className="absolute bottom-3 right-3 flex gap-2">
           {!reduced ? (
-            <button type="button" className="gbtn gbtn-sm gbtn-invert" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
+            <button
+              type="button"
+              className="gbtn gbtn-sm gbtn-invert"
+              onClick={() => setPaused((p) => !p)}
+              aria-pressed={paused}
+            >
               {paused ? "Play motion" : "Pause motion"}
             </button>
           ) : null}
-          <button type="button" className="gbtn gbtn-sm gbtn-invert" onClick={() => setReset((n) => n + 1)}>
+          <button
+            type="button"
+            className="gbtn gbtn-sm gbtn-invert"
+            onClick={() => setReset((n) => n + 1)}
+          >
             Reset view
           </button>
         </div>
       ) : null}
       {reduced && webgl ? (
-        <p className="label-mono absolute bottom-3 left-3 bg-foreground px-1.5 py-1 text-background">Reduced motion: still</p>
+        <p className="label-mono absolute bottom-3 left-3 bg-foreground px-1.5 py-1 text-background">
+          Reduced motion: still
+        </p>
       ) : null}
     </div>
   );

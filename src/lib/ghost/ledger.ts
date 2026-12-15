@@ -166,8 +166,7 @@ export function buildCases(events: readonly LedgerEvent[]): AccessCase[] {
 }
 
 export type ValidationResult =
-  | { ok: true; events: LedgerEvent[] }
-  | { ok: false; errors: string[] };
+  { ok: true; events: LedgerEvent[] } | { ok: false; errors: string[] };
 
 /**
  * Validates a whole ledger: schema per event, unique ids, references to known

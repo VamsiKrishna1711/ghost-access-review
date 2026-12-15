@@ -53,6 +53,17 @@ function Ghost({ still }: { still: boolean }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const voxels = useMemo(buildGhostVoxels, []);
   const map = usePixelTexture();
+  // Shading is baked per face (no lights): front and top stay paper white, sides fall to grey.
+  const geometry = useMemo(() => {
+    const g = new THREE.BoxGeometry(VOXEL, VOXEL, VOXEL);
+    const tone = [0.62, 0.5, 1, 0.35, 1, 0.42]; // +x, -x, +y, -y, +z, -z
+    const colors = new Float32Array(24 * 3);
+    tone.forEach((t, face) => {
+      for (let v = 0; v < 4; v++) colors.fill(t, (face * 4 + v) * 3, (face * 4 + v) * 3 + 3);
+    });
+    g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return g;
+  }, []);
 
   useLayoutEffect(() => {
     const m = mesh.current;
@@ -85,15 +96,19 @@ function Ghost({ still }: { still: boolean }) {
 
   return (
     <group ref={group} position={[0, CENTER_Y, 0]}>
-      <instancedMesh ref={mesh} args={[undefined, undefined, voxels.length]} frustumCulled={false}>
-        <boxGeometry args={[VOXEL, VOXEL, VOXEL]} />
-        <meshLambertMaterial map={map} />
+      <instancedMesh ref={mesh} args={[geometry, undefined, voxels.length]} frustumCulled={false}>
+        <meshBasicMaterial map={map} vertexColors />
       </instancedMesh>
     </group>
   );
 }
 
-function Nodes({ nodes, onSelect, still, labels }: Pick<Props, "nodes" | "onSelect" | "still" | "labels">) {
+function Nodes({
+  nodes,
+  onSelect,
+  still,
+  labels,
+}: Pick<Props, "nodes" | "onSelect" | "still" | "labels">) {
   const ring = useRef<THREE.Group>(null);
   const world = useMemo(() => new THREE.Vector3(), []);
   const placed = useMemo(
@@ -102,7 +117,10 @@ function Nodes({ nodes, onSelect, still, labels }: Pick<Props, "nodes" | "onSele
         const angle = (i / Math.max(nodes.length, 1)) * Math.PI * 2 + 0.5;
         const radius = 3.3 + (i % 2) * 0.4;
         const y = CENTER_Y - 1.2 + ((i * 3) % 5) * 0.6;
-        return { ...n, pos: [Math.cos(angle) * radius, y, Math.sin(angle) * radius] as [number, number, number] };
+        return {
+          ...n,
+          pos: [Math.cos(angle) * radius, y, Math.sin(angle) * radius] as [number, number, number],
+        };
       }),
     [nodes],
   );
@@ -130,7 +148,14 @@ function Nodes({ nodes, onSelect, still, labels }: Pick<Props, "nodes" | "onSele
         const filled = n.level === "critical" || n.level === "high";
         return (
           <group key={n.grantId}>
-            <Line points={[TARGET, n.pos]} color={PAPER} lineWidth={1} dashed={!filled} dashSize={0.12} gapSize={0.1} />
+            <Line
+              points={[TARGET, n.pos]}
+              color={PAPER}
+              lineWidth={1}
+              dashed={!filled}
+              dashSize={0.12}
+              gapSize={0.1}
+            />
             <mesh
               position={n.pos}
               onClick={(e) => {
@@ -207,7 +232,14 @@ function Rig({ resetSignal, onReady, still }: Pick<Props, "resetSignal" | "onRea
   );
 }
 
-export default function GhostScene({ nodes, onSelect, still, resetSignal, onReady, labels }: Props) {
+export default function GhostScene({
+  nodes,
+  onSelect,
+  still,
+  resetSignal,
+  onReady,
+  labels,
+}: Props) {
   return (
     <Canvas
       flat
@@ -220,8 +252,6 @@ export default function GhostScene({ nodes, onSelect, still, resetSignal, onRead
     >
       <color attach="background" args={[INK]} />
       <fog attach="fog" args={[INK, 10, 30]} />
-      <ambientLight intensity={1.0} />
-      <directionalLight position={[3, 4, 7]} intensity={2.6} />
       <gridHelper args={[60, 60, PAPER, PAPER]} position={[0, 0, 0]} />
       <Ghost still={still} />
       <Nodes nodes={nodes} onSelect={onSelect} still={still} labels={labels} />

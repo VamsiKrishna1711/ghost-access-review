@@ -25,7 +25,11 @@ export function eventIdFromDocumentId(documentId: string | null | undefined): st
   return m?.[1] ?? null;
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 
 export function buildMemoryDocs(
   events: readonly LedgerEvent[],

@@ -30,7 +30,8 @@ export type MemoryRecommendation = {
   explanation: string;
 };
 
-export const LEARNING = { MIN_SIMILARITY: 0.5, MAX_MATCHES: 5 } as const;
+/** 0.7 = same flag reasons plus the same resource or privilege. Reasons alone (0.6) are not enough. */
+export const LEARNING = { MIN_SIMILARITY: 0.7, MAX_MATCHES: 5 } as const;
 
 /** Signals that describe context, not the reason a case was flagged. */
 const NON_PATTERN = new Set(["PRIVILEGED", "ACTIVE_EXCEPTION", "STANDING_PRIVILEGE"]);
@@ -78,7 +79,9 @@ export function similarity(
   if (shared === 0) return 0;
   const jaccard = shared / (a.size + b.size - shared);
   const score =
-    0.6 * jaccard + (target.resource === p.resource ? 0.25 : 0) + (target.privilege === p.privilege ? 0.15 : 0);
+    0.6 * jaccard +
+    (target.resource === p.resource ? 0.25 : 0) +
+    (target.privilege === p.privilege ? 0.15 : 0);
   return Math.round(score * 100) / 100;
 }
 
@@ -99,7 +102,11 @@ export function recommendWithMemory(
       explanation: "Nothing is flagged, so reviewer memory is not consulted.",
     };
   }
-  const target = { signals: a.signals.map((s) => s.code), resource: c.resource, privilege: c.privilege };
+  const target = {
+    signals: a.signals.map((s) => s.code),
+    resource: c.resource,
+    privilege: c.privilege,
+  };
   const lastOwn = c.lastDecision?.id;
   const matches = precedents
     // A case's own standing decision is not a precedent for itself.
@@ -129,7 +136,12 @@ export function recommendWithMemory(
     (x, y) => y[1].weight - x[1].weight || y[1].latest.localeCompare(x[1].latest),
   )[0]?.[0];
   if (!preferred) {
-    return { recommendation: a.baseline, altered: false, matches, explanation: "No usable precedent." };
+    return {
+      recommendation: a.baseline,
+      altered: false,
+      matches,
+      explanation: "No usable precedent.",
+    };
   }
 
   const days = matches

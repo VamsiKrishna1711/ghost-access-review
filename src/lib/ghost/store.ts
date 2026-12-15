@@ -1,8 +1,19 @@
 import { useMemo, useSyncExternalStore } from "react";
 
 import type { RemoteAdvice } from "../memory-contract";
-import { buildCases, newEventId, validateEvents, type AccessCase, type DecisionInput } from "./ledger";
-import { extractPrecedents, recommendWithMemory, type MemoryRecommendation, type Precedent } from "./learning";
+import {
+  buildCases,
+  newEventId,
+  validateEvents,
+  type AccessCase,
+  type DecisionInput,
+} from "./ledger";
+import {
+  extractPrecedents,
+  recommendWithMemory,
+  type MemoryRecommendation,
+  type Precedent,
+} from "./learning";
 import { LEVEL_ORDER, assess, type Assessment } from "./risk";
 import { buildSeed } from "./seed";
 import type { LedgerEvent } from "./types";
@@ -136,7 +147,8 @@ export function recordDecision(row: CaseRow, input: DecisionInput, now: Date): A
   const today = now.toISOString().slice(0, 10);
   if (!input.rationale.trim()) return { ok: false, errors: ["A rationale is required."] };
   if (input.decision === "temporary_exception") {
-    if (!input.exceptionUntil) return { ok: false, errors: ["Pick an end date for the exception."] };
+    if (!input.exceptionUntil)
+      return { ok: false, errors: ["Pick an end date for the exception."] };
     if (input.exceptionUntil <= today)
       return { ok: false, errors: [`The exception must end after ${today}.`] };
   }
@@ -160,7 +172,12 @@ export function recordDecision(row: CaseRow, input: DecisionInput, now: Date): A
   };
   if (input.decision === "temporary_exception" && input.exceptionUntil)
     payload.exceptionUntil = input.exceptionUntil;
-  return appendEvent({ type: "decision.recorded", at: eventTime(s, now), actor: s.reviewer, payload });
+  return appendEvent({
+    type: "decision.recorded",
+    at: eventTime(s, now),
+    actor: s.reviewer,
+    payload,
+  });
 }
 
 export function reopenCase(grantId: string, reason: string, now: Date): ActionResult {
@@ -211,7 +228,13 @@ export type SyncState = {
   advice: Record<string, RemoteAdvice>;
   lastError: string | null;
 };
-const freshSync = (): SyncState => ({ version: 1, enabled: false, docs: {}, advice: {}, lastError: null });
+const freshSync = (): SyncState => ({
+  version: 1,
+  enabled: false,
+  docs: {},
+  advice: {},
+  lastError: null,
+});
 
 export const syncStore = createStore<SyncState>(
   "ghost-access.sync.v1",

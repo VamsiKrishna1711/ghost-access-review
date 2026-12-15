@@ -17,7 +17,9 @@ const LINKS = [
 function usePendingPoller() {
   const sync = useSyncState();
   const { refreshPending } = useMemorySync();
-  const waiting = sync.enabled && Object.values(sync.docs).some((d) => d.status === "pending" && d.checks < MAX_CHECKS);
+  const waiting =
+    sync.enabled &&
+    Object.values(sync.docs).some((d) => d.status === "pending" && d.checks < MAX_CHECKS);
   useEffect(() => {
     if (!waiting) return;
     const id = window.setInterval(() => {
@@ -33,11 +35,20 @@ export function AppHeader() {
   return (
     <header className="sticky top-0 z-40 border-b-[3px] border-foreground bg-background">
       <div className="mx-auto grid max-w-[1500px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 sm:px-6 md:grid-cols-[auto_minmax(0,1fr)_auto]">
-        <Link to="/" className="flex min-w-0 items-center gap-2.5 py-2.5" aria-label="Ghost Access home">
+        <Link
+          to="/"
+          className="flex min-w-0 items-center gap-2.5 py-2.5"
+          aria-label="Ghost Access home"
+        >
           <GhostMark className="size-8 shrink-0 text-foreground" />
-          <span className="truncate text-xl font-black uppercase tracking-tighter">Ghost Access</span>
+          <span className="truncate text-xl font-black uppercase tracking-tighter">
+            Ghost Access
+          </span>
         </Link>
-        <nav aria-label="Main" className="order-3 col-span-2 -mx-4 flex border-t-[3px] border-foreground md:order-none md:col-span-1 md:mx-0 md:justify-center md:border-t-0">
+        <nav
+          aria-label="Main"
+          className="order-3 col-span-2 -mx-4 flex border-t-[3px] border-foreground md:order-none md:col-span-1 md:mx-0 md:justify-center md:border-t-0"
+        >
           {LINKS.map((l) => (
             <Link
               key={l.to}

@@ -220,7 +220,16 @@ export function assess(c: AccessCase, now: Date): Assessment {
   const headline =
     top?.text ?? signals[0]?.text ?? "In date, in use, and still matches the person's role.";
 
-  const out: Assessment = { asOf: today, signals, score, level, hardExpiry, baseline, needsReview, headline };
+  const out: Assessment = {
+    asOf: today,
+    signals,
+    score,
+    level,
+    hardExpiry,
+    baseline,
+    needsReview,
+    headline,
+  };
   if (activeException) out.activeException = activeException;
   return out;
 }
