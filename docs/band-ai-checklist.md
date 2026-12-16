@@ -1,8 +1,34 @@
 # Band AI desktop: task and evidence checklist
 
-**Status: PENDING. Nothing below has been done or verified by this build.**
+**Status: ONE REVIEW REPORTED BY A PARTICIPANT, EVIDENCE NOT YET ATTACHED. Everything else is
+pending.** The build did not run Band, did not see Band's screen and holds no screenshot.
 Tick a box only after you have done it yourself, and attach the evidence named next to it.
 Do not describe Band AI usage in the submission until the matching rows are filled in.
+
+## On record: Band Desktop QA review of commit `c084b48`
+
+Reported to the build by a participant on 2026-12-16. Details, reproduction and fixes:
+`docs/band-qa.md`.
+
+| Fact                  | Value                                                                            |
+| --------------------- | -------------------------------------------------------------------------------- |
+| Tool                  | Band Desktop                                                                     |
+| Output title          | "Ghost Access — Band QA"                                                         |
+| What Band was given   | Excerpts of the code at commit `c084b48` only, not the whole repository          |
+| Tests run by Band     | None                                                                             |
+| Cloud calls by Band   | None                                                                             |
+| Done by               | _to be filled in by the participant_                                             |
+| Date of the session   | _to be filled in by the participant_                                             |
+| Band output, unedited | _not in this repository: attach the file or link_                                |
+| Screenshot/recording  | _none supplied: attach if one exists, otherwise leave blank_                     |
+| What a human did      | The participant reproduced the false-support finding on `c084b48` before the fix |
+| What changed after    | See `docs/band-qa.md`; fix commit: the one that adds that file                   |
+
+- [ ] Original Band output attached (file or link)
+- [ ] "Done by" and session date filled in
+- [ ] Screenshot or recording attached, if any exists
+- [ ] Submission text describes this as a code-reading review of excerpts, with no tests and
+      no cloud calls by Band
 
 ## Setup
 
@@ -18,6 +44,8 @@ Do not describe Band AI usage in the submission until the matching rows are fill
 | 2   | _pending_: e.g. rehearse `docs/judge-runbook.md` and log the result in its table |         |      |                       |
 | 3   | _pending_: e.g. first live Hindsight run (sync, Ask, citation) with notes        |         |      |                       |
 | 4   | _pending_: review the four compliance cases below in Band AI desktop             |         |      |                       |
+| 5   | **reported, evidence pending**: QA review of excerpts at `c084b48` (see above)   |         |      | `docs/band-qa.md`     |
+| 6   | _pending_: re-review `src/lib/ghost/advice-evidence.ts` after the fix            |         |      |                       |
 
 ### Task 4 in detail (to be done, not done)
 

@@ -51,7 +51,7 @@ use the editor.
 - Every cloud action in `sync-actions.ts` returns early in a pilot; UI reads sync via `useSyncState`/`getSyncView`. Never call a server function from pilot UI.
 - The review date bounds the projection: `deriveWorkspace` applies only `eventsAsOf` (`ws.applied`); `ws.later` stays stored/exported. While `historyLock` is set, writes and cloud calls are refused. Sync documents are built from the whole ledger.
 - A hard expiry after a standing non-removal decision reopens the case (`expiredSinceDecision` in `risk.ts`); decisions made after the expiry stand.
-- Never show Reflect prose as evidence: attribute a precedent only via `verifyAdvice` (`advice-evidence.ts`), rendered by `AdviceSummary`.
+- Reflect prose is never evidence. Support only via `verifyAdvice(advice, target, applied)`: a cited ledger decision that stands, on another grant, `similarity` match, same final action; recall never counts. Show it with `AdviceSummary`. Only `standing: "current"` precedents vote locally.
 - Demo save files come from `buildDemoSave`/`parseDemoSave` (kind `demo-save`, no sync state); `restoreDemo` needs `replace: true`.
 - CSV reading and writing live in `csv.ts`; all exported CSV goes through `toCsv` (formula-safe). Report figures come only from `buildReport` in `report.ts`; money is summed in paise and is only ever a value from the uploaded file.
 - Key names are read only in `readHindsightConfig`: alias `Hindsight` works only without `HINDSIGHT_API_KEY` and only with `OFFICIAL_BASE_URL`. Why: never send it to a custom server. Redact upstream text before logging.

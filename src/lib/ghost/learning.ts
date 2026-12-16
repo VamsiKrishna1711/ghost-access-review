@@ -15,7 +15,14 @@ export type Precedent = {
   resource: string;
   privilege: Privilege;
   exceptionDays?: number;
+  /**
+   * Whether the decision still stands on its own case. Only "current" decisions vote.
+   * superseded: a later decision was recorded on the same case. reopened: the case was reopened
+   * or new evidence arrived afterwards. The event itself is never removed from the ledger.
+   */
+  standing: PrecedentStanding;
 };
+export type PrecedentStanding = "current" | "superseded" | "reopened";
 
 export type PrecedentMatch = { precedent: Precedent; similarity: number };
 
@@ -36,6 +43,8 @@ export const LEARNING = { MIN_SIMILARITY: 0.7, MAX_MATCHES: 5 } as const;
 /** Signals that describe context, not the reason a case was flagged. */
 const NON_PATTERN = new Set(["PRIVILEGED", "ACTIVE_EXCEPTION", "STANDING_PRIVILEGE"]);
 const pattern = (codes: readonly string[]) => codes.filter((c) => !NON_PATTERN.has(c));
+/** The flag reasons the rule engine compares between two cases. */
+export const patternSignals = pattern;
 
 export function extractPrecedents(
   events: readonly LedgerEvent[],
@@ -57,6 +66,8 @@ export function extractPrecedents(
       signals: pattern(e.payload.basis.signals),
       resource: c.resource,
       privilege: c.privilege,
+      standing:
+        c.lastDecision?.id !== e.id ? "superseded" : c.status === "open" ? "reopened" : "current",
     };
     if (e.payload.exceptionUntil) {
       p.exceptionDays = Math.max(1, dayDiff(e.at.slice(0, 10), e.payload.exceptionUntil));
@@ -107,10 +118,10 @@ export function recommendWithMemory(
     resource: c.resource,
     privilege: c.privilege,
   };
-  const lastOwn = c.lastDecision?.id;
   const matches = precedents
-    // A case's own standing decision is not a precedent for itself.
-    .filter((p) => !(p.eventId === lastOwn && c.status === "decided"))
+    // Only a decision that still stands on another case votes. A case is never its own
+    // precedent, and a superseded or reopened decision stays in history without a vote.
+    .filter((p) => p.grantId !== c.grantId && p.standing === "current")
     .map((precedent) => ({ precedent, similarity: similarity(target, precedent) }))
     .filter((m) => m.similarity >= LEARNING.MIN_SIMILARITY)
     .sort((x, y) => y.similarity - x.similarity || y.precedent.at.localeCompare(x.precedent.at))

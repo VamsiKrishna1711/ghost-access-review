@@ -174,8 +174,11 @@ and **Ask Hindsight** again; document IDs are stable, so nothing is duplicated.
 
 One real run against Hindsight Cloud with the synthetic demo ledger was reported by the team on
 **16 Dec 2026, commit `86c50fb`**, before the changes above: 35 events synced, then 36 with
-decision `evt-mxpr5kz2sju1` (GA-1002, temporary exception for a handover); Reflect for GA-1011
-moved from recommend removal to temporary exception and cited `ga-dec-evt-mxpr5kz2sju1`. Two
+decision `evt-mxpr5kz2sju1` (GA-1002, temporary exception for a handover). Observed: the answer
+for GA-1011 was recommend removal before that decision and temporary exception after it, and
+the later answer listed `ga-dec-evt-mxpr5kz2sju1` as a source. This is observed behaviour from
+one answer each with no control; it does not show the decision caused the change (the
+controlled comparison in `docs/judge-runbook.md` is not yet run). Two
 faults were seen: before any decision existed, Reflect's wording presented ended projects as
 reviewer decisions; and moving from the static preview address to the live one did not bring
 the local history along. Both are addressed above. **No remote run has been made since these
@@ -187,7 +190,8 @@ changes**, and the build agent did not make the call. A local-only run is a fall
 | File                        | What it is                                                                                   |
 | --------------------------- | -------------------------------------------------------------------------------------------- |
 | `docs/judge-runbook.md`     | Step-by-step judge demo with an honest fallback when cloud is not available                  |
-| `docs/band-ai-checklist.md` | Band AI desktop task and evidence checklist (pending, nothing claimed)                       |
+| `docs/band-ai-checklist.md` | Band AI desktop task and evidence checklist (one review reported, evidence pending)          |
+| `docs/band-qa.md`           | Band Desktop QA review of `c084b48`: findings, reproduction, fixes, date policy, limits      |
 | `docs/content-drafts.md`    | Draft article, social post and 60-second video script (pending content guide and live proof) |
 | `docs/pilot-offer.md`       | One-page paid pilot offer at a ₹4,999 test price, outreach draft, validation metrics         |
 
@@ -248,7 +252,7 @@ What to tell the customer, plainly:
 
 ## Tests
 
-`bunx vitest run` — 226 tests in `src/test/`:
+`bunx vitest run` — 256 tests in `src/test/`:
 
 - `risk.test.ts` — determinism, every scenario's level, expiry-day boundaries, exception lapse, no mutation.
 - `learning.test.ts` — a decision changes a similar case, does not leak to unrelated ones, never overrides a hard expiry, reopen keeps audit history.
@@ -258,6 +262,7 @@ What to tell the customer, plainly:
 - `store.integration.test.ts` — real store, projection and browser storage: GA-1002 decision → GA-1011 precedent → reload → hard expiry; refused and unreadable saves; late cloud answers discarded; only new or changed documents are sent.
 - `proof.test.ts` — Prove the memory: before/after from the real projection, exact cited decision; a remote citation only when Reflect cites the matching decision document, and none when it is missing, only recalled, stale, from another bank or after opt-out.
 - `compliance.test.ts` — an escalated case reopens at a later hard expiry (GA-1008) while deliberate post-expiry decisions stand; the review date bounds cases, precedents, advice and cloud calls without dropping events; a precedent is attributed only to a cited decision document of the ledger; Save demo → new address → Restore demo → same cited decision, no cloud state, pilot untouched.
+- `band-qa.test.ts` — a cited decision is support only if it is a ledger decision, still stands on another grant, matches the case under the local rules and chose the final action; unrelated, opposite, superseded, reopened, expired, missing and recall-only sources earn nothing; conflicting citations are detected; removal is the only final action past a hard expiry; stale day, ledger and bank answers claim nothing; the existing date policy.
 - `pilot-csv.test.ts` — quoted CSV reading, limits, every invalid-row message, the template, spreadsheet-safe writing.
 - `pilot.integration.test.ts` — real store: CSV → preview → risk → decision → report; savings arithmetic to the paisa; results CSV; pilot kept apart from the demo, its storage and cloud memory.
 
@@ -265,7 +270,7 @@ The Hindsight tests use a mocked `fetch` built from the Hindsight OpenAPI docume
 
 ## Band AI desktop usage checklist
 
-Not done by this build. Tick these yourself when you have actually done them. The fuller task and evidence checklist is `docs/band-ai-checklist.md`.
+Not done by this build. One Band Desktop review of code excerpts at `c084b48` was reported by a participant (no tests or cloud calls by Band); its findings and the fixes are in `docs/band-qa.md`, and its evidence is still to be attached. Tick these yourself when you have actually done them. The fuller task and evidence checklist is `docs/band-ai-checklist.md`.
 
 - [ ] Band AI desktop installed and signed in on the demo machine
 - [ ] Project opened in Band AI desktop
@@ -288,7 +293,8 @@ The app itself is unpublished. Publishing is a separate, deliberate step.
 - **Hindsight has not been exercised live since the latest changes.** One live run with synthetic data was reported by the team on 16 Dec 2026 (commit `86c50fb`); see "Live run on record". The automated tests use a mocked Hindsight. Rehearse the remote path once more before relying on it.
 - A local-only run does not satisfy the mandatory Hindsight demo.
 - A demo save is a file you keep; there is no server copy. Restoring on a new address brings back the ledger, not cloud sync marks or answers: sync and ask again.
-- Verifying a citation checks that the cited document is a decision in the ledger. It does not judge whether the model reasoned well from it.
+- Verifying a citation checks that the cited document is a decision in the ledger that still stands, matches the case under the local rules and chose the final action. It does not judge whether the model reasoned well from it, and a citation never proves the decision caused the answer.
+- A temporary-exception decision whose end date has passed still votes in the local "with memory" answer until its case is decided again or reopened; it is refused as support for a remote answer. Superseded and reopened decisions vote in neither.
 - All grants, people and systems are synthetic. Nothing is read from a real identity provider.
 - No IAM integration, by design: decisions are recommendations in a ledger.
 - The ledger lives in one browser's localStorage, per web address. No accounts, no multi-reviewer sync; clearing site data or changing address loses it unless saved first.

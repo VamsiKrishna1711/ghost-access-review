@@ -9,6 +9,7 @@ import {
   type HindsightClient,
   type HindsightFact,
 } from "./hindsight.server";
+import { CITATIONS_KEPT, RECALL_KEPT } from "./memory-contract";
 import type {
   AdviceInput,
   AdviceResult,
@@ -308,8 +309,8 @@ export async function remoteAdvice(input: AdviceInput, deps: ServiceDeps): Promi
       modelRecommendation: model,
       recommendation: input.hardExpiry ? "recommend_removal" : model,
       overriddenByHardExpiry: overridden,
-      citations: (reflect.based_on?.memories ?? []).slice(0, 12).map(toRemote),
-      recalled: recall.results.slice(0, 8).map(toRemote),
+      citations: (reflect.based_on?.memories ?? []).slice(0, CITATIONS_KEPT).map(toRemote),
+      recalled: recall.results.slice(0, RECALL_KEPT).map(toRemote),
     };
   } catch (err) {
     return failure(err);

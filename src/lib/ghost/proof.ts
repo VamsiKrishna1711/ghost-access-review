@@ -1,5 +1,10 @@
-import type { RemoteAdvice, RemoteMemory } from "../memory-contract";
-import { verifyAdvice, type AdviceEvidence } from "./advice-evidence";
+import {
+  CITATIONS_KEPT,
+  RECALL_KEPT,
+  type RemoteAdvice,
+  type RemoteMemory,
+} from "../memory-contract";
+import { verifyAdvice, type AdviceEvidence, type SourceCheck } from "./advice-evidence";
 import { freshAdvice, type SyncState } from "./freshness";
 import {
   recommendWithMemory,
@@ -7,6 +12,7 @@ import {
   type MemoryRecommendation,
   type PrecedentMatch,
 } from "./learning";
+import { sortEvents } from "./ledger";
 import { documentIdFor } from "./memory-docs";
 import type { CaseRow, Workspace } from "./store";
 import type { LedgerEvent } from "./types";
@@ -25,15 +31,19 @@ export type RemoteProof =
   | { state: "no_answer"; discarded: boolean }
   | {
       /**
-       * cited: this bank's fresh Reflect answer cites a decision document of the teacher case.
+       * Source identity only, never causation.
+       * cited: this bank's fresh Reflect answer lists a decision document of the teacher case.
        * recalled_only: Recall returned that document, but Reflect did not cite it.
        * not_cited: neither.
        */
       state: "cited" | "recalled_only" | "not_cited";
       advice: RemoteAdvice;
-      /** The cited teacher decision memory, with the local event it maps to. */
-      citation: { memory: RemoteMemory; decision: DecisionEvent } | null;
-      /** Recall results that are a teacher decision document. */
+      /**
+       * The cited teacher decision memory, the applied ledger event it maps to, and whether
+       * that decision is relevant support for the final action (`check`).
+       */
+      citation: { memory: RemoteMemory; decision: DecisionEvent; check: SourceCheck } | null;
+      /** Recall results that are a teacher decision document. Never support. */
       recallHits: RemoteMemory[];
       /** Everything the answer may be credited with, checked against the applied ledger. */
       evidence: AdviceEvidence;
@@ -42,13 +52,13 @@ export type RemoteProof =
 export type Proof = {
   teacher: CaseRow;
   target: CaseRow;
-  /** Every decision ever recorded on the teacher case, oldest first. */
+  /** Every decision on the teacher case in the applied ledger, oldest first. */
   teacherDecisions: DecisionEvent[];
-  /** The target's recommendation computed without any teacher decision. */
+  /** The target's local recommendation computed without any teacher decision. */
   before: MemoryRecommendation;
   /** The target's recommendation with the whole ledger. */
   after: MemoryRecommendation;
-  /** The teacher decision the local recommendation cites, if any. */
+  /** The standing teacher decision the local recommendation counts, if any. */
   cited: PrecedentMatch | null;
   changed: boolean;
   /** A case past a hard expiry, to show what memory cannot do. Null if the ledger has none. */
@@ -58,37 +68,45 @@ export type Proof = {
 
 export type ProofResult = { ok: true; proof: Proof } | { ok: false; missing: string[] };
 
-const decisionDocIds = (decisions: readonly DecisionEvent[]) =>
-  new Map(decisions.map((d) => [documentIdFor(d), d]));
+/** Every reviewer decision on the teacher case in the ledger as applied on the review date. */
+export const teacherDecisionsIn = (applied: readonly LedgerEvent[]): DecisionEvent[] =>
+  sortEvents(applied).filter(
+    (e): e is DecisionEvent =>
+      e.type === "decision.recorded" && e.payload.grantId === PROOF.TEACHER,
+  );
 
 /**
- * What may be claimed about Hindsight for the target case. A remote citation is claimed only
- * when sync is on and the answer is fresh for this ledger, review date and bank, and Reflect
- * itself lists a memory whose document is a decision on the teacher case in this ledger.
+ * What may be claimed about Hindsight for the target case. Nothing is claimed unless sync is
+ * on and the answer is fresh for this ledger, review date and bank (`freshAdvice`). The
+ * teacher decision ids come only from the applied ledger given here, and the rule-only answer
+ * only from the target's own assessment: nothing is taken from the remote answer on trust.
+ * `state` says what Reflect lists as a source; whether that source supports the final action
+ * is `citation.check` and `evidence.support`. A citation is never treated as the cause.
  */
 export function remoteProof(
   sync: SyncState,
   target: Pick<CaseRow, "c" | "a">,
   ledger: string,
-  teacherDecisions: readonly DecisionEvent[],
-  /** The ledger as applied on the review date. Citations are verified against it. */
-  applied: readonly LedgerEvent[] = teacherDecisions,
-  baseline: RemoteAdvice["recommendation"] = null,
+  /** The ledger as applied on the review date. */
+  applied: readonly LedgerEvent[],
 ): RemoteProof {
   if (!sync.enabled || sync.bankId === null) return { state: "off" };
   const advice = freshAdvice(sync, target, ledger);
   if (!advice) return { state: "no_answer", discarded: Boolean(sync.advice[target.c.grantId]) };
-  const ids = decisionDocIds(teacherDecisions);
+  const ids = new Map(teacherDecisionsIn(applied).map((d) => [documentIdFor(d), d]));
   const isTeacher = (m: RemoteMemory) => m.documentId !== null && ids.has(m.documentId);
-  const memory = advice.citations.find(isTeacher) ?? null;
-  const decision = memory?.documentId ? ids.get(memory.documentId) : undefined;
-  const recallHits = advice.recalled.filter(isTeacher);
+  const evidence = verifyAdvice(advice, target, applied);
+  const memory = advice.citations.slice(0, CITATIONS_KEPT).find(isTeacher) ?? null;
+  const check = memory
+    ? evidence.citedDecisions.find((c) => c.documentId === memory.documentId)
+    : undefined;
+  const recallHits = advice.recalled.slice(0, RECALL_KEPT).filter(isTeacher);
   return {
-    state: memory && decision ? "cited" : recallHits.length > 0 ? "recalled_only" : "not_cited",
+    state: memory && check ? "cited" : recallHits.length > 0 ? "recalled_only" : "not_cited",
     advice,
-    citation: memory && decision ? { memory, decision } : null,
+    citation: memory && check ? { memory, decision: check.decision, check } : null,
     recallHits,
-    evidence: verifyAdvice(advice, applied, baseline ?? advice.recommendation ?? "keep"),
+    evidence,
   };
 }
 
@@ -102,7 +120,7 @@ export function buildProof(ws: Workspace, sync: SyncState): ProofResult {
     if (!target) missing.push(PROOF.TARGET);
     return { ok: false, missing };
   }
-  const teacherDecisions = teacher.c.decisions;
+  const teacherDecisions = teacherDecisionsIn(ws.applied);
   const before = recommendWithMemory(
     target.c,
     target.a,
@@ -131,14 +149,7 @@ export function buildProof(ws: Workspace, sync: SyncState): ProofResult {
       cited,
       changed: before.recommendation !== after.recommendation,
       contrast,
-      remote: remoteProof(
-        sync,
-        target,
-        ws.fingerprint,
-        teacherDecisions,
-        ws.applied,
-        target.a.baseline,
-      ),
+      remote: remoteProof(sync, target, ws.fingerprint, ws.applied),
     },
   };
 }

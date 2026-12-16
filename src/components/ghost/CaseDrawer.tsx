@@ -78,6 +78,11 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
   const docSync = useDocSync(ws);
   // Only advice made for this exact ledger, review date and bank is ever shown.
   const advice = freshAdvice(sync, row, ws.fingerprint);
+  // Checked against the full case, its own rule-only answer and the applied ledger.
+  const evidence = useMemo(
+    () => (advice ? verifyAdvice(advice, row, ws.applied) : null),
+    [advice, row, ws.applied],
+  );
   const localIds = useMemo(() => new Set(c.timeline.map((e) => e.id)), [c.timeline]);
 
   const [decision, setDecision] = useState<Decision>(
@@ -249,7 +254,7 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
               {m.matches.map(({ precedent: p, similarity }) => (
                 <li key={p.eventId} className="border-2 border-foreground p-2.5 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Tag className="border-dashed">Local memory</Tag>
+                    <Tag className="border-dashed">Local memory · standing decision</Tag>
                     <span className="label-mono">
                       [{p.eventId}] · {p.grantId} · {fmtDay(p.at)} · {Math.round(similarity * 100)}%
                       similar
@@ -315,24 +320,17 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
                     </span>
                   </div>
                   <p className="mt-2 text-xl leading-tight">
-                    {advice.recommendation ? (
-                      <RecLabel rec={advice.recommendation} />
+                    {evidence?.finalAction ? (
+                      <RecLabel rec={evidence.finalAction} />
                     ) : (
                       <span className="font-extrabold uppercase">No structured answer</span>
                     )}
                   </p>
-                  {advice.overriddenByHardExpiry && advice.modelRecommendation ? (
-                    <p className="mt-1 font-semibold">
-                      The model suggested “{DECISION_LABELS[advice.modelRecommendation]}”.
-                      Overruled: a hard expiry has passed.
-                    </p>
+                  {evidence ? (
+                    <div className="mt-2">
+                      <AdviceSummary evidence={evidence} text={advice.text} />
+                    </div>
                   ) : null}
-                  <div className="mt-2">
-                    <AdviceSummary
-                      evidence={verifyAdvice(advice, ws.applied, a.baseline)}
-                      text={advice.text}
-                    />
-                  </div>
                   <RemoteList
                     title="Cited by the answer"
                     items={advice.citations}

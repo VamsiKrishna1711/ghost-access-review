@@ -208,6 +208,11 @@ function Memory() {
                 <li key={p.eventId} className="border-[3px] border-foreground p-3">
                   <p className="label-mono">
                     [{p.eventId}] · {fmtDay(p.at)} · {p.reviewer}
+                    {p.standing === "current"
+                      ? ""
+                      : p.standing === "superseded"
+                        ? " · replaced by a later decision, no vote"
+                        : " · case reopened, no vote"}
                   </p>
                   <p className="mt-1.5 text-sm">
                     When{" "}

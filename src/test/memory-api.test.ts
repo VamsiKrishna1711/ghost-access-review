@@ -578,3 +578,42 @@ describe("key stored under the secret name `Hindsight` (alias)", () => {
     }
   });
 });
+
+describe("advice contract: what is kept from Recall and Reflect", () => {
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `m${i + 1}`,
+      text: `memory ${i + 1}`,
+      type: "experience",
+      document_id: `ga-dec-dec-${String(i + 1).padStart(3, "0")}`,
+    }));
+  const routes = (c: Call) =>
+    c.url.endsWith("/memories/recall")
+      ? { json: { results: many(9) } }
+      : {
+          json: {
+            text: "answer",
+            structured_output: { recommendation: "temporary_exception", rationale: "r" },
+            based_on: { memories: many(13) },
+          },
+        };
+
+  it("keeps the first eight Recall results and the first twelve sources, nothing after", async () => {
+    const { fn } = mockFetch(routes);
+    const r = await remoteAdvice(adviceInput(false), { env: ENV, passcode: PASS, fetch: fn });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.recalled.map((m) => m.documentId)).toEqual(many(8).map((m) => m.document_id));
+    expect(r.recalled.some((m) => m.documentId === "ga-dec-dec-009")).toBe(false);
+    expect(r.citations).toHaveLength(12);
+    expect(r.citations.some((m) => m.documentId === "ga-dec-dec-013")).toBe(false);
+  });
+
+  it("past a hard expiry returns removal as final and keeps the model's action apart", async () => {
+    const { fn } = mockFetch(routes);
+    const r = await remoteAdvice(adviceInput(true), { env: ENV, passcode: PASS, fetch: fn });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.recommendation).toBe("recommend_removal");
+    expect(r.modelRecommendation).toBe("temporary_exception");
+    expect(r.overriddenByHardExpiry).toBe(true);
+  });
+});

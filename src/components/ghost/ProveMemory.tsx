@@ -176,9 +176,17 @@ function Body({
                 <span className="label-mono">{documentIdFor(latest)}</span>
               </div>
               {teacher.c.status === "open" ? (
+                <p className="mt-2 text-xs" data-testid="prove-teacher-inactive">
+                  <strong>No longer standing.</strong> {PROOF.TEACHER} was reopened after this
+                  decision. It stays in the ledger history, but it has no vote until a new decision
+                  is recorded.
+                </p>
+              ) : teacherDecisions.length > 1 ? (
                 <p className="mt-2 text-xs">
-                  The case was reopened afterwards. The recorded decision stays in the ledger and
-                  still counts as a precedent.
+                  {teacherDecisions.length - 1} earlier decision
+                  {teacherDecisions.length === 2 ? "" : "s"} on {PROOF.TEACHER} stay
+                  {teacherDecisions.length === 2 ? "s" : ""} in the history without a vote. Only
+                  this latest one counts.
                 </p>
               ) : null}
             </div>
@@ -200,11 +208,11 @@ function Body({
 
         <Step n="02" verb="Watch" grantId={PROOF.TARGET} row={target}>
           <div className="grid items-stretch gap-2 sm:max-lg:grid-cols-2">
-            <Big label={taught ? `Without ${PROOF.TEACHER}` : "Now · rules only"}>
+            <Big label={taught ? `Local · without ${PROOF.TEACHER}` : "Now · rules only"}>
               <span data-testid="prove-before">{DECISION_LABELS[before.recommendation]}</span>
             </Big>
             {taught ? (
-              <Big label={`→ With ${PROOF.TEACHER}`} solid>
+              <Big label={`→ Local · with ${PROOF.TEACHER}`} solid>
                 <span data-testid="prove-after">{DECISION_LABELS[after.recommendation]}</span>
               </Big>
             ) : (
@@ -226,6 +234,10 @@ function Body({
                   on {PROOF.TEACHER} ({pct(cited.similarity)} similar): “{cited.precedent.rationale}
                   ”
                 </p>
+                <p className="mt-1 text-xs">
+                  Local comparison: the same fixed rules, run in this browser with and without the{" "}
+                  {PROOF.TEACHER} decision. No AI is involved in these two boxes.
+                </p>
                 {after.suggestedExceptionDays ? (
                   <p className="label-mono mt-1">
                     Suggested length: {after.suggestedExceptionDays} days
@@ -234,8 +246,9 @@ function Body({
               </div>
             ) : (
               <p data-testid="prove-local-citation">
-                <strong>Not applied.</strong> The {PROOF.TEACHER} decision does not match this case
-                closely enough right now, so no citation is shown. {after.explanation}
+                <strong>Not applied.</strong> No standing {PROOF.TEACHER} decision matches this case
+                right now (reopened, replaced, or not close enough), so no citation is shown.{" "}
+                {after.explanation}
               </p>
             )
           ) : (
@@ -369,8 +382,8 @@ function Body({
             {advice && "citation" in remote ? (
               <>
                 <p className="text-lg leading-tight">
-                  {advice.recommendation ? (
-                    <RecLabel rec={advice.recommendation} />
+                  {remote.evidence.finalAction ? (
+                    <RecLabel rec={remote.evidence.finalAction} />
                   ) : (
                     <span className="font-extrabold uppercase">No structured answer</span>
                   )}
@@ -382,12 +395,27 @@ function Body({
                 <AdviceSummary evidence={remote.evidence} text={advice.text} />
                 {remote.citation ? (
                   <div data-testid="remote-citation">
-                    <Tag solid>Remote citation ✓</Tag>
+                    <p className="flex flex-wrap gap-1.5">
+                      <Tag solid>Teacher decision cited ✓</Tag>
+                      {remote.citation.check.applicable && remote.citation.check.agrees ? (
+                        <Tag solid>Relevant support ✓</Tag>
+                      ) : (
+                        <Tag className="border-dashed">Not support for this answer</Tag>
+                      )}
+                    </p>
                     <p className="mt-1.5">
-                      Reflect cites document{" "}
-                      <strong className="font-mono">{remote.citation.memory.documentId}</strong>:
-                      decision [{remote.citation.decision.id}] on {PROOF.TEACHER}, “
+                      Reflect lists document{" "}
+                      <strong className="font-mono">{remote.citation.memory.documentId}</strong> as
+                      a source: decision [{remote.citation.decision.id}] on {PROOF.TEACHER}, “
                       {remote.citation.decision.payload.rationale}”
+                    </p>
+                    <p className="mt-1 text-xs">
+                      {remote.citation.check.applicable
+                        ? remote.citation.check.agrees
+                          ? "That decision still stands, matches this case under the local rules and chose the final action."
+                          : "That decision applies to this case but chose a different action than the final answer."
+                        : `It does not count as support: ${remote.citation.check.notApplicable}.`}{" "}
+                      A citation is a listed source, not proof that it caused the answer.
                     </p>
                     <p className="mt-1 text-xs">Memory text: {remote.citation.memory.text}</p>
                   </div>
@@ -397,7 +425,7 @@ function Body({
                     {!taught
                       ? `${PROOF.TEACHER} has no reviewer decision on this review date, so there is nothing for Reflect to cite. If its wording mentions a past decision, that is unsupported. Record a decision on ${PROOF.TEACHER}, sync, wait for “Remote ✓ confirmed”, then ask again.`
                       : remote.state === "recalled_only"
-                        ? `Recall found the ${PROOF.TEACHER} decision, but Reflect did not list it as a source.`
+                        ? `Recall found the ${PROOF.TEACHER} decision, but Reflect did not list it as a source. Recall alone is never counted as support.`
                         : `Reflect did not list a ${PROOF.TEACHER} decision document as a source.`}
                   </p>
                 )}

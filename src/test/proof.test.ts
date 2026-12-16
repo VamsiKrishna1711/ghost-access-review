@@ -191,15 +191,22 @@ describe("remote proof: a citation is claimed only when Reflect really cites the
     expect(proofOf(events, sync).remote).toEqual({ state: "off" });
   });
 
-  it("remoteProof accepts any decision of the teacher case that is in the ledger", () => {
+  it("remoteProof reads the teacher decisions from the applied ledger, and a citation is not support", () => {
     const events = decide(taught(), PROOF.TEACHER, "escalate", { id: "dec-second" });
     const w = ws(events);
     const row = w.rows.find((r) => r.c.grantId === PROOF.TARGET);
-    const teacher = w.rows.find((r) => r.c.grantId === PROOF.TEACHER);
-    if (!row || !teacher) throw new Error("rows");
+    if (!row) throw new Error("rows");
+    // The answer says "temporary exception" and cites the standing decision, which says "escalate".
     const sync = cached(events, advice({ citations: [mem("ga-dec-dec-second")] }));
-    const r = remoteProof(sync, row, w.fingerprint, teacher.c.decisions);
+    const r = remoteProof(sync, row, w.fingerprint, w.applied);
     expect(r.state).toBe("cited");
-    expect("citation" in r && r.citation?.decision.id).toBe("dec-second");
+    if (r.state !== "cited") return;
+    expect(r.citation?.decision.id).toBe("dec-second");
+    expect(r.citation?.check.applicable).toBe(true);
+    expect(r.citation?.check.agrees).toBe(false);
+    expect(r.evidence.support).toBe("contradicted");
+    // Against a ledger without that decision the same answer cites nothing.
+    const without = remoteProof(sync, row, w.fingerprint, taught());
+    expect(without.state).toBe("not_cited");
   });
 });

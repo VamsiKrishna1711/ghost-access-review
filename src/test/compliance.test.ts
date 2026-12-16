@@ -273,9 +273,13 @@ describe("3 · a precedent is attributed only to a verified, cited decision", ()
   const INVENTED = "Reviewers previously decided to keep access after projects ended.";
   const advice = (rec: Rec | null, citations: RemoteMemory[], recalled: RemoteMemory[] = []) => ({
     recommendation: rec,
+    modelRecommendation: rec,
+    overriddenByHardExpiry: false,
     citations,
     recalled,
   });
+  /** GA-1011 on the review date: the rules alone say Escalate. */
+  const target = (events: LedgerEvent[], now = NOW) => view(events, "GA-1011", now);
   const docOf = (events: LedgerEvent[], type: LedgerEvent["type"]) => {
     const e = events.find((x) => x.type === type);
     if (!e) throw new Error(`no ${type}`);
@@ -288,10 +292,11 @@ describe("3 · a precedent is attributed only to a verified, cited decision", ()
     const ended = docOf(events, "project.ended");
     const ev = verifyAdvice(
       advice("temporary_exception", [mem(ended.doc, INVENTED)], [mem(ended.doc, INVENTED)]),
+      target(events),
       events,
-      "escalate",
     );
-    expect(ev.precedent).toBe("none");
+    expect(ev.baseline).toBe("escalate");
+    expect(ev.support).toBe("none");
     expect(ev.citedDecisions).toEqual([]);
     expect(ev.recalledDecisions).toEqual([]);
     expect(ev.citedEvents.map((c) => c.event.id)).toEqual([ended.e.id]);
@@ -313,10 +318,10 @@ describe("3 · a precedent is attributed only to a verified, cited decision", ()
         mem("ga-dec-evt-teach", INVENTED),
         mem("ga-dec-evt-teach", "second unit of the same document"),
       ]),
+      target(events),
       events,
-      "escalate",
     );
-    expect(ev.precedent).toBe("verified");
+    expect(ev.support).toBe("supported");
     expect(ev.citedDecisions.map((c) => c.decision.id)).toEqual(["evt-teach"]);
     expect(ev.unsupportedChange).toBe(false);
     expect(ev.summary[1]).toContain("[evt-teach] GA-1002: Temporary exception until 2027-01-14");
@@ -328,19 +333,20 @@ describe("3 · a precedent is attributed only to a verified, cited decision", ()
     const events = decide(seed(), "GA-1002", "escalate", { id: "evt-teach" });
     const recallOnly = verifyAdvice(
       advice("escalate", [], [mem("ga-dec-evt-teach")]),
+      target(events),
       events,
-      "escalate",
     );
-    expect(recallOnly.precedent).toBe("recalled_only");
+    expect(recallOnly.support).toBe("recalled_only");
+    expect(recallOnly.supporting).toEqual([]);
     expect(recallOnly.recalledDecisions.map((c) => c.decision.id)).toEqual(["evt-teach"]);
     expect(recallOnly.summary.join(" ")).toMatch(/Recall only, not cited/);
 
     const bogus = verifyAdvice(
       advice("keep", [mem("ga-dec-nope"), mem("ga-evt-evt-teach"), mem(null), mem("other-app-1")]),
+      target(events),
       events,
-      "escalate",
     );
-    expect(bogus.precedent).toBe("none");
+    expect(bogus.support).toBe("none");
     expect(bogus.unverifiedCitations).toBe(4);
     expect(bogus.unsupportedChange).toBe(true);
     expect(bogus.summary[0]).toMatch(/no reviewer decision from this ledger/);
@@ -349,8 +355,12 @@ describe("3 · a precedent is attributed only to a verified, cited decision", ()
   it("a decision dated after the review date cannot be cited as a precedent", () => {
     const events = decide(seed(), "GA-1002", "escalate", { id: "evt-teach" });
     const { applied } = eventsAsOf(events, "2026-12-14");
-    const ev = verifyAdvice(advice("escalate", [mem("ga-dec-evt-teach")]), applied, "escalate");
-    expect(ev.precedent).toBe("none");
+    const ev = verifyAdvice(
+      advice("escalate", [mem("ga-dec-evt-teach")]),
+      target(applied, at("2026-12-14")),
+      applied,
+    );
+    expect(ev.support).toBe("none");
     expect(ev.unverifiedCitations).toBe(1);
   });
 
@@ -379,7 +389,7 @@ describe("3 · a precedent is attributed only to a verified, cited decision", ()
     expect(p.proof.teacherDecisions).toEqual([]);
     expect(p.proof.remote.state).toBe("not_cited");
     expect(p.proof.remote.citation).toBeNull();
-    expect(p.proof.remote.evidence.precedent).toBe("none");
+    expect(p.proof.remote.evidence.support).toBe("none");
     expect(p.proof.remote.evidence.unsupportedChange).toBe(true);
     // The remote recommendation itself is kept, separately.
     expect(p.proof.remote.advice.recommendation).toBe("temporary_exception");
@@ -500,7 +510,7 @@ describe("4 · Save demo / Restore demo across web addresses", () => {
     expect(p.proof.remote.state).toBe("cited");
     if (p.proof.remote.state === "cited") {
       expect(p.proof.remote.citation?.decision.id).toBe(id);
-      expect(p.proof.remote.evidence.precedent).toBe("verified");
+      expect(p.proof.remote.evidence.support).toBe("supported");
     }
   });
 

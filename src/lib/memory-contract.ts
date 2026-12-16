@@ -4,6 +4,10 @@ import { z } from "zod";
 
 export const PASSCODE_HEADER = "x-ghost-sync-passcode";
 
+/** How many Recall results and Reflect sources the server keeps. Nothing beyond them is credited. */
+export const RECALL_KEPT = 8;
+export const CITATIONS_KEPT = 12;
+
 const docId = z.string().regex(/^ga-(dec|evt)-[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/);
 
 export const memoryDocSchema = z.object({
