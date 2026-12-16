@@ -53,6 +53,22 @@ export function sortEvents(events: readonly LedgerEvent[]): LedgerEvent[] {
     .map((x) => x.e);
 }
 
+/**
+ * Splits the log at a review date (YYYY-MM-DD, UTC). `applied` is what the projection, the
+ * precedents and the rules may use on that date; `later` is everything dated after it.
+ * Nothing is dropped: both halves stay in storage and in every export.
+ */
+export function eventsAsOf(
+  events: readonly LedgerEvent[],
+  reviewDay: string,
+): { applied: LedgerEvent[]; later: LedgerEvent[] } {
+  const applied: LedgerEvent[] = [];
+  const later: LedgerEvent[] = [];
+  for (const e of events)
+    (new Date(e.at).toISOString().slice(0, 10) <= reviewDay ? applied : later).push(e);
+  return { applied, later };
+}
+
 /** Pure projection: the case list is always rebuilt from the event log. */
 export function buildCases(events: readonly LedgerEvent[]): AccessCase[] {
   const cases = new Map<string, AccessCase>();
@@ -247,6 +263,75 @@ export function buildExport(events: readonly LedgerEvent[], now: Date) {
     version: 1 as const,
     exportedAt: now.toISOString(),
     events: sortEvents(events),
+  };
+}
+
+/** Everything "Save demo" writes: the complete event log and the review date. Nothing else. */
+export type DemoSave = {
+  events: LedgerEvent[];
+  /** Pinned review date, or null when it followed the calendar. */
+  asOf: string | null;
+  reviewer: string;
+  exportedAt: string;
+};
+
+export function buildDemoSave(
+  state: { events: readonly LedgerEvent[]; asOf: string | null; reviewer: string },
+  now: Date,
+) {
+  return {
+    ...buildExport(state.events, now),
+    kind: "demo-save" as const,
+    reviewDate: state.asOf,
+    reviewer: state.reviewer,
+  };
+}
+
+export const MAX_SAVE_CHARS = 4_000_000;
+
+/**
+ * Reads a "Save demo" file. All or nothing: the whole log must validate, the file must say it
+ * is a demo save, and it must not hold events from an uploaded pilot snapshot.
+ */
+export function parseDemoSave(
+  jsonText: string,
+): { ok: true; save: DemoSave } | { ok: false; errors: string[] } {
+  if (jsonText.length > MAX_SAVE_CHARS) return { ok: false, errors: ["The file is too large."] };
+  let data: unknown;
+  try {
+    data = JSON.parse(jsonText);
+  } catch {
+    return { ok: false, errors: ["File is not valid JSON."] };
+  }
+  const wrapper = exportSchema.safeParse(data);
+  if (!wrapper.success)
+    return {
+      ok: false,
+      errors: ["Not a Ghost Access demo save, or its review date or reviewer is malformed."],
+    };
+  if (wrapper.data.kind !== "demo-save")
+    return {
+      ok: false,
+      errors: [
+        'Not a "Save demo" file. Only a file made with Save demo can be restored here; a plain ledger export is imported in Settings.',
+      ],
+    };
+  if (wrapper.data.events.length === 0) return { ok: false, errors: ["The file has no events."] };
+  const v = validateEvents(wrapper.data.events);
+  if (!v.ok) return v;
+  if (v.events.some((e) => e.id.startsWith("csv-")))
+    return {
+      ok: false,
+      errors: ["This file holds events from an uploaded snapshot. It cannot become the demo."],
+    };
+  return {
+    ok: true,
+    save: {
+      events: v.events,
+      asOf: wrapper.data.reviewDate ?? null,
+      reviewer: wrapper.data.reviewer ?? "reviewer",
+      exportedAt: wrapper.data.exportedAt,
+    },
   };
 }
 

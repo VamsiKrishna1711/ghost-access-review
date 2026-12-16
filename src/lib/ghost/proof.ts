@@ -1,4 +1,5 @@
 import type { RemoteAdvice, RemoteMemory } from "../memory-contract";
+import { verifyAdvice, type AdviceEvidence } from "./advice-evidence";
 import { freshAdvice, type SyncState } from "./freshness";
 import {
   recommendWithMemory,
@@ -8,6 +9,7 @@ import {
 } from "./learning";
 import { documentIdFor } from "./memory-docs";
 import type { CaseRow, Workspace } from "./store";
+import type { LedgerEvent } from "./types";
 
 /**
  * "Prove the memory": one reviewer decision on the teacher case, and what it does to the
@@ -33,6 +35,8 @@ export type RemoteProof =
       citation: { memory: RemoteMemory; decision: DecisionEvent } | null;
       /** Recall results that are a teacher decision document. */
       recallHits: RemoteMemory[];
+      /** Everything the answer may be credited with, checked against the applied ledger. */
+      evidence: AdviceEvidence;
     };
 
 export type Proof = {
@@ -67,6 +71,9 @@ export function remoteProof(
   target: Pick<CaseRow, "c" | "a">,
   ledger: string,
   teacherDecisions: readonly DecisionEvent[],
+  /** The ledger as applied on the review date. Citations are verified against it. */
+  applied: readonly LedgerEvent[] = teacherDecisions,
+  baseline: RemoteAdvice["recommendation"] = null,
 ): RemoteProof {
   if (!sync.enabled || sync.bankId === null) return { state: "off" };
   const advice = freshAdvice(sync, target, ledger);
@@ -81,6 +88,7 @@ export function remoteProof(
     advice,
     citation: memory && decision ? { memory, decision } : null,
     recallHits,
+    evidence: verifyAdvice(advice, applied, baseline ?? advice.recommendation ?? "keep"),
   };
 }
 
@@ -123,7 +131,14 @@ export function buildProof(ws: Workspace, sync: SyncState): ProofResult {
       cited,
       changed: before.recommendation !== after.recommendation,
       contrast,
-      remote: remoteProof(sync, target, ws.fingerprint, teacherDecisions),
+      remote: remoteProof(
+        sync,
+        target,
+        ws.fingerprint,
+        teacherDecisions,
+        ws.applied,
+        target.a.baseline,
+      ),
     },
   };
 }

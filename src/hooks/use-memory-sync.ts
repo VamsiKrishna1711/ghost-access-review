@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { docSyncFor, reconcileBank, type DocSync } from "@/lib/ghost/freshness";
+import { buildCases } from "@/lib/ghost/ledger";
 import { buildMemoryDocs } from "@/lib/ghost/memory-docs";
 import { updateSync, useSyncState, type Workspace } from "@/lib/ghost/store";
 import {
@@ -54,12 +55,13 @@ export function useDocSync(ws: Workspace): Map<string, DocSync> {
   const sync = useSyncState();
   return useMemo(() => {
     const m = new Map<string, DocSync>();
-    for (const d of buildMemoryDocs(ws.state.events, ws.cases)) {
+    // Documents cover the whole ledger, including events dated after the review date.
+    for (const d of buildMemoryDocs(ws.state.events, buildCases(ws.state.events))) {
       const s = docSyncFor(sync, d);
       if (s) m.set(d.documentId, s);
     }
     return m;
-  }, [ws.state.events, ws.cases, sync]);
+  }, [ws.state.events, sync]);
 }
 
 /** All cloud calls live here. Each one requires the opt-in switch and the operator passcode. */

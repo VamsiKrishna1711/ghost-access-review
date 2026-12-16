@@ -125,6 +125,11 @@ export const exportSchema = z.object({
   version: z.literal(1),
   exportedAt: isoInstant,
   events: z.array(z.unknown()).max(5000),
+  /** Only on a "Save demo" file: marks it as the synthetic demo, with its review date. */
+  kind: z.literal("demo-save").optional(),
+  /** The pinned review date, or null when the review date followed the calendar. */
+  reviewDate: day.nullable().optional(),
+  reviewer: z.string().trim().min(1).max(80).optional(),
 });
 
 export function toDay(d: Date): string {

@@ -17,6 +17,27 @@ Do not describe Band AI usage in the submission until the matching rows are fill
 | 1   | _pending_: e.g. review `src/lib/ghost/risk.ts` rule weights and note any change  |         |      |                       |
 | 2   | _pending_: e.g. rehearse `docs/judge-runbook.md` and log the result in its table |         |      |                       |
 | 3   | _pending_: e.g. first live Hindsight run (sync, Ask, citation) with notes        |         |      |                       |
+| 4   | _pending_: review the four compliance cases below in Band AI desktop             |         |      |                       |
+
+### Task 4 in detail (to be done, not done)
+
+Open this repository in Band AI desktop and ask it to review each case against the code and
+`src/test/compliance.test.ts`, then record what it found and what a human accepted or rejected.
+
+- [ ] **GA-1008, escalated before expiry**: does it return to the queue the day after the
+      expiry, with the earlier decision kept, and does the report list it as pending?
+      (`risk.ts`, `expiredSinceDecision`)
+- [ ] **Review date moved back**: is a later decision left out of cases, precedents and
+      advice, while staying in storage and exports, and are recording and sync refused?
+      (`eventsAsOf`, `historyLock`)
+- [ ] **Reflect with no reviewer decision**: is any precedent attributed without a cited
+      decision document from the ledger? (`advice-evidence.ts`)
+- [ ] **GA-1002 → GA-1011 after Save demo / Restore demo** on another address: same decision
+      ID cited, no cloud state carried over. (`parseDemoSave`, `restoreDemo`)
+
+This task mirrors the real run of 2026-12-16 (commit `86c50fb`) described in
+`docs/judge-runbook.md`. That run was done in the app, not in Band AI desktop, and is not
+evidence of Band AI usage.
 
 ## Evidence to collect for each task
 

@@ -2,10 +2,12 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import {
   buildCases,
+  eventsAsOf,
   newEventId,
   validateEvents,
   type AccessCase,
   type DecisionInput,
+  type DemoSave,
 } from "./ledger";
 import {
   extractPrecedents,
@@ -313,12 +315,21 @@ export type Workspace = {
   rows: CaseRow[];
   queue: CaseRow[];
   precedents: Precedent[];
+  /** The events applied on the review date: everything dated on or before it. */
+  applied: LedgerEvent[];
+  /**
+   * Events dated after the review date. They stay in storage and exports but are not applied:
+   * no case, precedent or recommendation on screen uses them. While there are any, the ledger
+   * is read-only and no cloud call is made.
+   */
+  later: LedgerEvent[];
 };
 
 export function deriveWorkspace(state: LedgerState, realNow: Date): Workspace {
   const now = state.asOf ? new Date(`${state.asOf}T12:00:00.000Z`) : realNow;
-  const cases = buildCases(state.events);
-  const precedents = extractPrecedents(state.events, cases);
+  const { applied, later } = eventsAsOf(state.events, toDay(now));
+  const cases = buildCases(applied);
+  const precedents = extractPrecedents(applied, cases);
   const rows = cases
     .map((c) => {
       const a = assess(c, now);
@@ -338,7 +349,24 @@ export function deriveWorkspace(state: LedgerState, realNow: Date): Workspace {
     rows,
     queue: rows.filter((r) => r.a.needsReview),
     precedents,
+    applied,
+    later,
   };
+}
+
+/** The review date in force for a ledger: the pinned one, or the calendar day. */
+export const reviewDayOf = (s: LedgerState, realNow: Date): string => s.asOf ?? toDay(realNow);
+
+/**
+ * Why the ledger cannot be changed or sent to the cloud right now, or null. A review date
+ * earlier than the newest event is a look at the past: nothing may be recorded into it.
+ */
+export function historyLock(s: LedgerState, realNow: Date): string | null {
+  const day = reviewDayOf(s, realNow);
+  const { later } = eventsAsOf(s.events, day);
+  if (later.length === 0) return null;
+  const latest = later.reduce((m, e) => (e.at > m ? e.at : m), "").slice(0, 10);
+  return `The review date ${day} is earlier than ${later.length} ledger event${later.length === 1 ? "" : "s"} (latest ${latest}). They are kept but not applied, and nothing can be recorded or sent while looking at the past. Move the review date to ${latest} or later.`;
 }
 
 // ── Calendar day: a tab left open over midnight must re-run the dated rules ──
@@ -395,11 +423,19 @@ type ActionResult = { ok: true; event: LedgerEvent } | { ok: false; errors: stri
 /** Appends one event after validating the whole ledger with it. */
 export function appendEvent(draft: Omit<LedgerEvent, "id"> & { id?: string }): ActionResult {
   const s = ledgerStore.get();
+  const lock = historyLock(s, new Date());
+  if (lock) return { ok: false, errors: [lock] };
   const candidate = { ...draft, id: draft.id ?? newEventId(s.events) };
   const v = validateEvents([...s.events, candidate]);
   if (!v.ok) return { ok: false, errors: v.errors };
   const event = v.events.find((e) => e.id === candidate.id);
   if (!event) return { ok: false, errors: ["Event could not be stored."] };
+  const day = reviewDayOf(s, new Date());
+  if (toDay(new Date(event.at)) > day)
+    return {
+      ok: false,
+      errors: [`An event cannot be dated after the review date ${day}.`],
+    };
   ledgerStore.set({ ...s, events: v.events });
   return { ok: true, event };
 }
@@ -465,6 +501,34 @@ export function replaceLedger(events: LedgerEvent[]) {
 }
 export function resetLedger() {
   demoStore.set(freshLedger());
+}
+
+/**
+ * Replaces the demo ledger with a "Save demo" file: its events and its review date. Only after
+ * the user confirmed (`replace: true`). The pilot, the workspace on screen, cloud sync state
+ * and the passcode are not touched; cloud marks survive only for byte-identical documents.
+ */
+export function restoreDemo(
+  save: DemoSave,
+  opts: { replace?: boolean } = {},
+): { ok: true } | { ok: false; errors: string[] } {
+  if (!opts.replace)
+    return {
+      ok: false,
+      errors: ["Restoring replaces the demo ledger in this browser. Confirm that first."],
+    };
+  const v = validateEvents(save.events);
+  if (!v.ok) return v;
+  if (v.events.length === 0) return { ok: false, errors: ["The file has no events."] };
+  if (v.events.some((e) => e.id.startsWith("csv-")))
+    return { ok: false, errors: ["Uploaded snapshot events cannot become the demo."] };
+  demoStore.set({
+    version: 1,
+    events: v.events,
+    reviewer: save.reviewer.trim().slice(0, 80) || "reviewer",
+    asOf: save.asOf && /^\d{4}-\d{2}-\d{2}$/.test(save.asOf) ? save.asOf : null,
+  });
+  return { ok: true };
 }
 export function setReviewer(name: string) {
   ledgerStore.update((s) => ({ ...s, reviewer: name.trim().slice(0, 80) || "reviewer" }));

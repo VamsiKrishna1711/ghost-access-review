@@ -2,10 +2,12 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { toast } from "sonner";
 
+import { DemoBackup } from "@/components/ghost/DemoBackup";
 import { ProveMemory, type AskBlocker } from "@/components/ghost/ProveMemory";
 import { RecLabel, SectionTitle, SyncBadge, Tag, fmtDay } from "@/components/ghost/bits";
 import { MAX_CHECKS, useDocSync, useMemoryStatus, useMemorySync } from "@/hooks/use-memory-sync";
 import { freshAdvice } from "@/lib/ghost/freshness";
+import { buildCases } from "@/lib/ghost/ledger";
 import { buildMemoryDocs } from "@/lib/ghost/memory-docs";
 import { SIGNAL_LABELS, type SignalCode } from "@/lib/ghost/risk";
 import {
@@ -44,8 +46,8 @@ function Memory() {
   const { busy, syncAll, refreshPending, askAdvice } = useMemorySync();
 
   const docs = useMemo(
-    () => buildMemoryDocs(ws.state.events, ws.cases),
-    [ws.state.events, ws.cases],
+    () => buildMemoryDocs(ws.state.events, buildCases(ws.state.events)),
+    [ws.state.events],
   );
   const docSync = useDocSync(ws);
   const tally = useMemo(() => {
@@ -59,36 +61,44 @@ function Memory() {
   }, [docs, docSync]);
   const affected = ws.queue.filter((r) => r.m.matches.length > 0);
   const ready = Boolean(status.data?.hindsightConfigured && status.data.guardConfigured);
-  const canCall = sync.enabled && ready && passcode.length > 0 && busy === null;
+  // A review date earlier than later ledger events is read-only: no cloud call is offered.
+  const past = ws.later.length > 0;
+  const canCall = sync.enabled && ready && passcode.length > 0 && busy === null && !past;
 
   // The one thing standing between the reviewer and a live call, in the order it must be fixed.
-  const blocker: AskBlocker | null = status.isPending
-    ? null
-    : status.isError || !status.data
-      ? {
-          text: "The server could not be reached, so its settings are unknown.",
-          label: "Check the server again",
-          targetId: "cloud-check",
-        }
-      : !ready
+  const blocker: AskBlocker | null = past
+    ? {
+        text: "The review date is earlier than later ledger events, so cloud calls are paused.",
+        label: "Move the review date forward",
+        targetId: "review-date-fix",
+      }
+    : status.isPending
+      ? null
+      : status.isError || !status.data
         ? {
-            text: "The server is missing a setting. Only you can add it, in Project Settings → Secrets.",
-            label: "See what is missing",
+            text: "The server could not be reached, so its settings are unknown.",
+            label: "Check the server again",
             targetId: "cloud-check",
           }
-        : !sync.enabled
+        : !ready
           ? {
-              text: "Cloud sync is off. Nothing can be asked until you switch it on.",
-              label: "Go to the opt-in switch",
-              targetId: "cloud-opt-in",
+              text: "The server is missing a setting. Only you can add it, in Project Settings → Secrets.",
+              label: "See what is missing",
+              targetId: "cloud-check",
             }
-          : !passcode
+          : !sync.enabled
             ? {
-                text: "The sync passcode is not entered in this tab.",
-                label: "Enter the passcode",
-                targetId: "cloud-passcode",
+                text: "Cloud sync is off. Nothing can be asked until you switch it on.",
+                label: "Go to the opt-in switch",
+                targetId: "cloud-opt-in",
               }
-            : null;
+            : !passcode
+              ? {
+                  text: "The sync passcode is not entered in this tab.",
+                  label: "Enter the passcode",
+                  targetId: "cloud-passcode",
+                }
+              : null;
   // Proof of a real answer: a document Hindsight accepted, or a current AI answer, for this bank.
   const accepted = tally.pending + tally.confirmed;
   const answered = ws.rows.filter((r) => freshAdvice(sync, r, ws.fingerprint) !== null).length;
@@ -144,17 +154,20 @@ function Memory() {
       </p>
 
       {ws.state.source ? null : (
-        <ProveMemory
-          ws={ws}
-          sync={sync}
-          docSync={docSync}
-          canAsk={canCall}
-          asking={busy === "advice"}
-          blocker={blocker}
-          onAsk={(id) =>
-            void run(() => askAdvice(id), `Hindsight answered for ${id}. See source D.`)
-          }
-        />
+        <>
+          <ProveMemory
+            ws={ws}
+            sync={sync}
+            docSync={docSync}
+            canAsk={canCall}
+            asking={busy === "advice"}
+            blocker={blocker}
+            onAsk={(id) =>
+              void run(() => askAdvice(id), `Hindsight answered for ${id}. See source D.`)
+            }
+          />
+          <DemoBackup ws={ws} />
+        </>
       )}
 
       <div className="mt-10 grid gap-10 lg:grid-cols-12">

@@ -34,6 +34,11 @@ export type Assessment = {
   activeException?: CaseException;
   /** Whether the case belongs in the review queue right now. */
   needsReview: boolean;
+  /**
+   * The day a dated limit passed, when the standing decision was made on or before that day.
+   * The decision was about a grant still in date, so the case is back in the queue.
+   */
+  expiredSinceDecision?: string;
   headline: string;
 };
 
@@ -214,7 +219,22 @@ export function assess(c: AccessCase, now: Date): Assessment {
     hardExpiry &&
     c.lastDecision?.payload.decision === "temporary_exception" &&
     (c.lastDecision.payload.exceptionUntil ?? "") < today;
-  const needsReview = flagged && (c.status === "open" || lapsedSinceDecision);
+  // A hard expiry that happened after the last decision reopens the case: the reviewer chose
+  // to escalate or wait while the grant was still in date. A decision made after the limit had already
+  // passed was deliberate and stands.
+  const hardDate = activeException ? undefined : (latestException?.until ?? c.expiresAt);
+  const expiredSinceDecision =
+    hardExpiry &&
+    c.status === "decided" &&
+    c.lastDecision !== undefined &&
+    // "Recommend removal" already is the only answer a hard expiry allows: it stands.
+    c.lastDecision.payload.decision !== "recommend_removal" &&
+    hardDate !== undefined &&
+    toDay(new Date(c.lastDecision.at)) <= hardDate
+      ? hardDate
+      : undefined;
+  const needsReview =
+    flagged && (c.status === "open" || lapsedSinceDecision || expiredSinceDecision !== undefined);
 
   const top = [...signals].filter((s) => !s.mitigating).sort((a, b) => b.weight - a.weight)[0];
   const headline =
@@ -231,6 +251,7 @@ export function assess(c: AccessCase, now: Date): Assessment {
     headline,
   };
   if (activeException) out.activeException = activeException;
+  if (expiredSinceDecision) out.expiredSinceDecision = expiredSinceDecision;
   return out;
 }
 

@@ -6,6 +6,7 @@ import { MAX_CHECKS, useBankGuard, useMemorySync } from "@/hooks/use-memory-sync
 import { getPasscode, showWorkspace, useSyncState, useWorkspace } from "@/lib/ghost/store";
 
 import { GhostMark } from "./Logo";
+import { HistoryNotice } from "./HistoryNotice";
 import { StorageWarning } from "./StorageWarning";
 
 const LINKS = [
@@ -97,6 +98,7 @@ export function AppHeader() {
         </div>
       ) : null}
       <StorageWarning />
+      <HistoryNotice />
     </header>
   );
 }

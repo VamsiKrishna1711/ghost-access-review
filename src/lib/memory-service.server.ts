@@ -274,8 +274,14 @@ export function buildAdvicePrompt(input: AdviceInput): string {
     "Using what you remember about earlier reviewer decisions and evidence for similar grants,",
     "recommend exactly one of: recommend_removal, temporary_exception, escalate, keep.",
     "Rules: if a hard expiry has passed you must answer recommend_removal.",
-    "Name the past decisions you relied on. If you remember nothing relevant, say so plainly",
-    "and do not invent precedents. Answer in at most four sentences.",
+    "A reviewer decision is ONLY a memory that came from a document recorded as an",
+    '"Access review decision ... by reviewer ...". A project ending, a role transfer, a grant',
+    "expiring, an access being used or an exception being approved is evidence, NOT a reviewer",
+    "decision: never describe such a memory as something a reviewer decided or preferred.",
+    "Name only the reviewer decisions you actually remember, by grant. If you remember no",
+    'reviewer decision for a similar grant, say exactly "No prior reviewer decision found" and',
+    "base your answer on the case file and rules alone. Do not invent precedents.",
+    "Answer in at most four sentences.",
   ].join("\n");
 }
 

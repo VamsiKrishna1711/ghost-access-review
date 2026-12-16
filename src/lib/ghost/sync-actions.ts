@@ -12,7 +12,15 @@ import { docHash, docSyncFor, reconcileBank, type DocSync } from "./freshness";
 import { buildCases } from "./ledger";
 import { buildMemoryDocs, type MemoryDoc } from "./memory-docs";
 import { SIGNAL_LABELS } from "./risk";
-import { deriveWorkspace, getLedger, getMode, getPasscode, syncStore, updateSync } from "./store";
+import {
+  deriveWorkspace,
+  getLedger,
+  getMode,
+  getPasscode,
+  historyLock,
+  syncStore,
+  updateSync,
+} from "./store";
 import type { CaseRow } from "./store";
 
 /**
@@ -44,6 +52,11 @@ const PILOT: Failure = {
   message: "The pilot workspace is local only. Cloud memory is not available for it.",
 };
 const stale = (message: string): Failure => ({ ok: false, code: "stale", message });
+/** A review date in the past of the ledger: nothing is sent, so no later document can leak in. */
+const history = (): Failure | null => {
+  const lock = historyLock(getLedger(), new Date());
+  return lock ? { ok: false, code: "invalid_input", message: lock } : null;
+};
 
 export function currentDocs(): MemoryDoc[] {
   const { events } = getLedger();
@@ -90,6 +103,8 @@ const HALT_PILOT =
   "A pilot workspace was opened while a request was running. Nothing more was sent and the late answer was discarded.";
 const HALT_BANK =
   "The memory bank changed while a request was running. Nothing more was sent and the late answer was discarded. Run it again for the new bank.";
+const HALT_HISTORY =
+  "The review date was moved before later ledger events while a request was running. Nothing more was sent and the late answer was discarded.";
 const HALT_LEDGER =
   "The ledger changed while documents were being sent. Documents that no longer exist were skipped. Press Sync again.";
 
@@ -103,6 +118,7 @@ function startRun() {
   const halted = (): Failure | null => {
     if (getMode() === "pilot") return stale(HALT_PILOT);
     if (!syncStore.get().enabled || epoch !== optOuts) return stale(HALT_OFF);
+    if (history()) return stale(HALT_HISTORY);
     return null;
   };
   return {
@@ -138,6 +154,8 @@ export async function syncAllWith(retain: RetainFn): Promise<Failure | null> {
   if (getMode() === "pilot") return PILOT;
   const s = syncStore.get();
   if (!s.enabled) return OFF;
+  const past = history();
+  if (past) return past;
   const run = startRun();
   const todo = currentDocs().filter((d) => {
     const st = docSyncFor(s, d);
@@ -184,7 +202,7 @@ export async function syncAllWith(retain: RetainFn): Promise<Failure | null> {
 export async function refreshPendingWith(check: CheckFn, force = false): Promise<Failure | null> {
   if (getMode() === "pilot") return PILOT;
   const s = syncStore.get();
-  if (!s.enabled) return null;
+  if (!s.enabled || history()) return null;
   const run = startRun();
   const pending = currentDocs().flatMap((d) => {
     const st = docSyncFor(s, d);
@@ -257,6 +275,8 @@ const adviceSeq = new Map<string, number>();
 export async function askAdviceWith(advise: AdviceFn, grantId: string): Promise<Failure | null> {
   if (getMode() === "pilot") return PILOT;
   if (!syncStore.get().enabled) return OFF;
+  const past = history();
+  if (past) return past;
   const before = deriveWorkspace(getLedger(), new Date());
   const row = before.rows.find((r) => r.c.grantId === grantId);
   if (!row) return { ok: false, code: "invalid_input", message: `Unknown case ${grantId}.` };
@@ -292,7 +312,7 @@ export async function askAdviceWith(advise: AdviceFn, grantId: string): Promise<
   }
   const after = deriveWorkspace(getLedger(), new Date());
   const now = after.rows.find((r) => r.c.grantId === grantId);
-  if (!now || after.fingerprint !== basis.ledger || now.a.asOf !== basis.asOf)
+  if (!now || after.fingerprint !== basis.ledger || now.a.asOf !== basis.asOf || after.later.length)
     return stale(
       "The ledger or review date changed while Hindsight was answering. Answer discarded; ask again.",
     );

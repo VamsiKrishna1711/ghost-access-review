@@ -135,6 +135,53 @@ Home → **Prove the memory** (or `/memory#prove`), demo ledger only. One view, 
 
 Logic: `src/lib/ghost/proof.ts`; view: `src/components/ghost/ProveMemory.tsx`.
 
+### What a Hindsight answer is credited with
+
+The model's wording is never evidence. `src/lib/ghost/advice-evidence.ts` checks the answer's
+source list against the demo ledger as applied on the review date:
+
+- **Reviewer decision verified ✓**: a listed source is exactly the document (`ga-dec-<event id>`)
+  of a decision in the ledger. The decision, date and rationale shown come from the ledger.
+- **Recall only · not cited**: Recall returned such a document, Reflect did not list it.
+- **No verified reviewer decision**: nothing matched. If the ledger has no decision at all, the
+  screen says no precedent can exist. A project ending, transfer or grant that is cited is
+  listed as evidence, not as a decision.
+
+The remote recommendation is shown separately. If it differs from the rule-only answer without
+a verified decision, it is labelled the model's opinion. The model's text sits collapsed under
+"Model's own wording · unverified, not evidence".
+
+### Save demo / Restore demo
+
+Memory → **Save / restore demo** (demo only). The demo ledger is stored in the browser for one
+web address; the editor preview, a static preview link, a published address or another browser
+each start with their own copy, and nothing is kept on a server. **Save demo** downloads every
+event, the review date and the reviewer name: no cloud status, passcode or key, never the
+pilot. **Restore demo…** reads a file, shows what it holds and what it replaces, and changes
+nothing until the box is ticked and **Restore now** is pressed. On a new address press **Sync**
+and **Ask Hindsight** again; document IDs are stable, so nothing is duplicated.
+
+### Dates
+
+- A case escalated (or given an exception) while still in date returns to the queue the day
+  after its dated limit passes; the earlier decision stays in the timeline and the report lists
+  it as pending. A decision made after the limit, or a recommend-removal, stands.
+- The review date bounds everything: events dated after it stay in storage and exports but are
+  not applied to cases, precedents or advice. While any exist the header shows **Looking at the
+  past · read-only**, and recording, adding events and cloud calls are refused.
+
+### Live run on record
+
+One real run against Hindsight Cloud with the synthetic demo ledger was reported by the team on
+**16 Dec 2026, commit `86c50fb`**, before the changes above: 35 events synced, then 36 with
+decision `evt-mxpr5kz2sju1` (GA-1002, temporary exception for a handover); Reflect for GA-1011
+moved from recommend removal to temporary exception and cited `ga-dec-evt-mxpr5kz2sju1`. Two
+faults were seen: before any decision existed, Reflect's wording presented ended projects as
+reviewer decisions; and moving from the static preview address to the live one did not bring
+the local history along. Both are addressed above. **No remote run has been made since these
+changes**, and the build agent did not make the call. A local-only run is a fallback and
+**does not satisfy the mandatory Hindsight demo**. Details: `docs/judge-runbook.md`.
+
 ## Documents
 
 | File                        | What it is                                                                                   |
@@ -201,7 +248,7 @@ What to tell the customer, plainly:
 
 ## Tests
 
-`bunx vitest run` — 208 tests in `src/test/`:
+`bunx vitest run` — 226 tests in `src/test/`:
 
 - `risk.test.ts` — determinism, every scenario's level, expiry-day boundaries, exception lapse, no mutation.
 - `learning.test.ts` — a decision changes a similar case, does not leak to unrelated ones, never overrides a hard expiry, reopen keeps audit history.
@@ -210,6 +257,7 @@ What to tell the customer, plainly:
 - `freshness.test.ts` — cached AI advice is shown only for the exact ledger, review date and bank it was made for; never a non-removal answer against a hard expiry; sync marks count only for the bank and content that was sent.
 - `store.integration.test.ts` — real store, projection and browser storage: GA-1002 decision → GA-1011 precedent → reload → hard expiry; refused and unreadable saves; late cloud answers discarded; only new or changed documents are sent.
 - `proof.test.ts` — Prove the memory: before/after from the real projection, exact cited decision; a remote citation only when Reflect cites the matching decision document, and none when it is missing, only recalled, stale, from another bank or after opt-out.
+- `compliance.test.ts` — an escalated case reopens at a later hard expiry (GA-1008) while deliberate post-expiry decisions stand; the review date bounds cases, precedents, advice and cloud calls without dropping events; a precedent is attributed only to a cited decision document of the ledger; Save demo → new address → Restore demo → same cited decision, no cloud state, pilot untouched.
 - `pilot-csv.test.ts` — quoted CSV reading, limits, every invalid-row message, the template, spreadsheet-safe writing.
 - `pilot.integration.test.ts` — real store: CSV → preview → risk → decision → report; savings arithmetic to the paisa; results CSV; pilot kept apart from the demo, its storage and cloud memory.
 
@@ -237,10 +285,13 @@ The app itself is unpublished. Publishing is a separate, deliberate step.
 
 ## Limitations
 
-- **Hindsight has not been exercised against a live account in this build** — no live call has been made. The client follows the published OpenAPI document and is covered by contract tests; expect to verify once with real keys.
+- **Hindsight has not been exercised live since the latest changes.** One live run with synthetic data was reported by the team on 16 Dec 2026 (commit `86c50fb`); see "Live run on record". The automated tests use a mocked Hindsight. Rehearse the remote path once more before relying on it.
+- A local-only run does not satisfy the mandatory Hindsight demo.
+- A demo save is a file you keep; there is no server copy. Restoring on a new address brings back the ledger, not cloud sync marks or answers: sync and ask again.
+- Verifying a citation checks that the cited document is a decision in the ledger. It does not judge whether the model reasoned well from it.
 - All grants, people and systems are synthetic. Nothing is read from a real identity provider.
 - No IAM integration, by design: decisions are recommendations in a ledger.
-- The ledger lives in one browser's localStorage. No accounts, no multi-reviewer sync; clearing site data deletes it (export first).
+- The ledger lives in one browser's localStorage, per web address. No accounts, no multi-reviewer sync; clearing site data or changing address loses it unless saved first.
 - The sync passcode is a shared operator secret, not per-user sign-in. Anyone who has it can spend the Hindsight quota.
 - Resetting the local ledger does not delete documents already sent to Hindsight. Use a new `HINDSIGHT_BANK_ID` for a clean remote slate.
 - Hindsight indexing is asynchronous; a just-synced decision may not be recalled for a short while. The app polls and shows "Indexing…".

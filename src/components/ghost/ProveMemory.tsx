@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState, type ReactNode } from "react";
 
+import { AdviceSummary } from "@/components/ghost/AdviceSummary";
 import { RecLabel, SyncBadge, Tag, fmtDay, fmtStamp } from "@/components/ghost/bits";
 import type { DocSync, SyncState } from "@/lib/ghost/freshness";
 import { documentIdFor } from "@/lib/ghost/memory-docs";
@@ -378,9 +379,7 @@ function Body({
                   bank {advice.bankId} · {fmtStamp(advice.generatedAt)} · {advice.citations.length}{" "}
                   cited
                 </p>
-                <p className="max-h-40 overflow-auto whitespace-pre-wrap border-2 border-foreground p-2">
-                  {advice.text || "The answer had no text."}
-                </p>
+                <AdviceSummary evidence={remote.evidence} text={advice.text} />
                 {remote.citation ? (
                   <div data-testid="remote-citation">
                     <Tag solid>Remote citation ✓</Tag>
@@ -396,7 +395,7 @@ function Body({
                   <p data-testid="remote-no-citation">
                     <strong>No remote citation is claimed.</strong>{" "}
                     {!taught
-                      ? `${PROOF.TEACHER} has no decision yet, so there is nothing for Reflect to cite.`
+                      ? `${PROOF.TEACHER} has no reviewer decision on this review date, so there is nothing for Reflect to cite. If its wording mentions a past decision, that is unsupported. Record a decision on ${PROOF.TEACHER}, sync, wait for “Remote ✓ confirmed”, then ask again.`
                       : remote.state === "recalled_only"
                         ? `Recall found the ${PROOF.TEACHER} decision, but Reflect did not list it as a source.`
                         : `Reflect did not list a ${PROOF.TEACHER} decision document as a source.`}

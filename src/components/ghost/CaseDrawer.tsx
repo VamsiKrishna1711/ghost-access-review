@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useDocSync, useMemorySync } from "@/hooks/use-memory-sync";
+import { verifyAdvice } from "@/lib/ghost/advice-evidence";
 import { freshAdvice } from "@/lib/ghost/freshness";
 import { formatInr } from "@/lib/ghost/report";
 import { documentIdFor, eventIdFromDocumentId } from "@/lib/ghost/memory-docs";
@@ -24,6 +25,8 @@ import {
 } from "@/lib/ghost/types";
 import type { RemoteMemory } from "@/lib/memory-contract";
 
+import { AdviceSummary } from "./AdviceSummary";
+import { HistoryNotice } from "./HistoryNotice";
 import { StorageWarning } from "./StorageWarning";
 import {
   Field,
@@ -137,6 +140,7 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
         </div>
       </header>
       <StorageWarning testId="storage-warning-drawer" />
+      <HistoryNotice testId="history-notice-drawer" />
 
       <div className="space-y-8 p-5">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
@@ -323,7 +327,12 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
                       Overruled: a hard expiry has passed.
                     </p>
                   ) : null}
-                  <p className="mt-2 whitespace-pre-wrap">{advice.text}</p>
+                  <div className="mt-2">
+                    <AdviceSummary
+                      evidence={verifyAdvice(advice, ws.applied, a.baseline)}
+                      text={advice.text}
+                    />
+                  </div>
                   <RemoteList
                     title="Cited by the answer"
                     items={advice.citations}
@@ -350,6 +359,15 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
 
         <section>
           <SectionTitle index="04">Human decision</SectionTitle>
+          {a.expiredSinceDecision && c.lastDecision ? (
+            <p className="mb-3 border-2 border-foreground p-2 text-sm" data-testid="expired-since">
+              <strong className="font-extrabold uppercase">Back in the queue. </strong>
+              The decision of {fmtStamp(c.lastDecision.at)} (“
+              {DECISION_LABELS[c.lastDecision.payload.decision]}”) was made while this was still in
+              date. The limit passed on {a.expiredSinceDecision}, so a new decision is needed. The
+              earlier decision stays in the timeline.
+            </p>
+          ) : null}
           {decided && c.lastDecision ? (
             <div className="space-y-3">
               <div className="brut p-3 text-sm">
