@@ -92,13 +92,32 @@ Days are UTC calendar days.
   tests and the browser check is synthetic. No cloud call was made in this pass.
 - Band read excerpts, so it could miss code outside them (finding 5), and a clean Band result
   on other areas would not mean those areas were reviewed.
-- Applicability reuses the local similarity rule. It does not judge whether the model reasoned
+- Applicability reuses the local rule (`eligibility`, see "Second review" below). It compares
+  resource, privilege and flag-reason codes only, not the written rationale. It does not judge whether the model reasoned
   well from a source, and a citation never proves cause.
-- **Local votes and lapsed exceptions.** Superseded and reopened decisions lost their local
-  vote, as the review asked. A temporary-exception decision whose end date has passed still
-  votes locally until its case is decided again or reopened; it is refused as support for a
-  remote answer. This difference is existing local policy left unchanged, and is recorded in a
-  test. Decide whether you want it aligned.
+- **Local votes and lapsed exceptions.** At `ee33149` a lapsed exception still voted locally.
+  Aligned in the second review below: it no longer votes after its end date.
 - The "two deadlines" rule (a short exception can end a longer grant early) is existing
   policy. It is documented, not endorsed: confirm it is what you want.
 - The browser check covers headless Chromium only.
+
+## Second review, after `ee33149`
+
+Reported by the participant from their own run of the saved `ee33149` code. Not a Band review.
+
+| #   | Gap reproduced by the participant                                                                                                                                           | Fix                                                                                                                                                                                                                                                     |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | With GA-1002's resource changed to `unrelated-staging` (same write privilege, same role transfer) GA-1011 still flipped to a temporary exception and read supported (0.75). | The score alone no longer decides. A decision counts only on the exact same resource **and** the exact same privilege, on top of the 70% score. Otherwise it is listed as "Cited, does not apply" with the reason; it neither supports nor contradicts. |
+| 2   | An exception ending 18 Dec still voted locally on 19 Dec.                                                                                                                   | A precedent's standing is judged on the review date. An exception votes on its end date and is `expired` the day after. A decision overtaken by a hard expiry on its own case is `expired` too.                                                         |
+
+Both paths now call one function, `eligibility` in `src/lib/ghost/learning.ts`: the local vote
+(`recommendWithMemory`) and the remote check (`verifyAdvice`). Decisions and dates in the ledger
+are not changed; only whether they count. A hard expiry still ends in removal.
+
+Tests: `src/test/band-qa.test.ts`, "Second review" block and the last-valid-day test. Not run
+against the old code; the 0.75 score of the mismatched resource is asserted to show the old
+threshold would have passed it.
+
+Limits: exact matching is strict by design, so a reasonable precedent on a sibling resource or
+a different privilege level will not count. "Shared flag reason" means the rule codes overlap,
+nothing more. No live Hindsight call was made for this change.

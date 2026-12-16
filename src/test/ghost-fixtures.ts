@@ -11,7 +11,7 @@ export function view(events: LedgerEvent[], grantId: string, now = NOW) {
   const cases = buildCases(events);
   const c = cases.find((x) => x.grantId === grantId) as AccessCase;
   const a = assess(c, now);
-  const m = recommendWithMemory(c, a, extractPrecedents(events, cases));
+  const m = recommendWithMemory(c, a, extractPrecedents(events, cases, a.asOf));
   return { c, a, m };
 }
 

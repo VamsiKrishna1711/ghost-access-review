@@ -7,15 +7,13 @@ import {
 } from "../memory-contract";
 import { buildCases, type AccessCase } from "./ledger";
 import {
-  LEARNING,
+  eligibility,
   extractPrecedents,
-  patternSignals,
-  similarity,
   type DecisionEvent,
-  type Precedent,
+  type PrecedentStanding,
 } from "./learning";
 import { documentIdFor } from "./memory-docs";
-import { SIGNAL_LABELS, assess, type Assessment, type SignalCode } from "./risk";
+import { SIGNAL_LABELS, type Assessment, type SignalCode } from "./risk";
 import { DECISION_LABELS, type LedgerEvent } from "./types";
 
 /**
@@ -24,14 +22,15 @@ import { DECISION_LABELS, type LedgerEvent } from "./types";
  *
  * 1. Source identity: is its document id exactly the document of a reviewer decision in the
  *    ledger as applied on the review date?
- * 2. Applicability: does that decision still stand, on a different grant, and does the local
- *    rule engine (`similarity`, `LEARNING.MIN_SIMILARITY`) call it a precedent for this case?
+ * 2. Applicability: the same `eligibility` rule the local vote uses. The decision still stands
+ *    on the review date, on a different grant, on the exact same resource and the exact same
+ *    privilege, with enough shared flag reasons (`LEARNING.MIN_SIMILARITY`).
  * 3. Action agreement: did the reviewer choose the action the final answer gives?
  *
  * Only a cited source that passes all three is support. A citation is never proof that the
  * decision caused the answer; it only shows what the answer lists as a source.
  */
-export type Standing = "current" | "superseded" | "reopened" | "expired";
+export type Standing = PrecedentStanding;
 
 export type SourceCheck = {
   /** 1 · identity: this document is this decision event of the applied ledger. */
@@ -109,12 +108,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 function verdict(s: SourceCheck, finalAction: Rec | null): string {
   if (!s.applicable) return `Does not apply: ${s.notApplicable}.`;
-  const why = [
-    s.sharedSignals.length > 0 ? `shared reason ${s.sharedSignals.map(label).join(", ")}` : "",
-    s.sameResource ? "same resource" : "",
-    s.samePrivilege ? "same privilege" : "",
-  ].filter(Boolean);
-  const applies = `Applies (${Math.round(s.similarity * 100)}% match: ${why.join(", ")}).`;
+  // Only what was compared is stated: resource, privilege and flag-reason codes. The
+  // reviewer's written rationale is not compared.
+  const applies = `Applies (same resource and privilege; shared flag reason ${s.sharedSignals.map(label).join(", ")}; ${Math.round(s.similarity * 100)}% match).`;
   if (s.agrees === null) return `${applies} There is no final action to compare.`;
   return s.agrees
     ? `${applies} Same action as the final answer.`
@@ -140,49 +136,42 @@ export function verifyAdvice(
   const byDoc = new Map(applied.map((e) => [documentIdFor(e), e]));
   const ledgerDecisions = applied.filter((e) => e.type === "decision.recorded").length;
   const cases = buildCases(applied);
-  const caseOf = new Map(cases.map((c) => [c.grantId, c]));
-  const precedentOf = new Map(extractPrecedents(applied, cases).map((p) => [p.eventId, p]));
-  const day = new Date(`${target.a.asOf}T12:00:00.000Z`);
+  const precedentOf = new Map(
+    extractPrecedents(applied, cases, target.a.asOf).map((p) => [p.eventId, p]),
+  );
   const targetFacts = {
+    grantId: target.c.grantId,
     signals: target.a.signals.map((s) => s.code),
     resource: target.c.resource,
     privilege: target.c.privilege,
   };
-  const targetPattern = new Set(patternSignals(targetFacts.signals));
-
-  const standingOf = (p: Precedent, d: DecisionEvent): Standing => {
-    if (p.standing !== "current") return p.standing;
-    const sc = caseOf.get(p.grantId);
-    if (!sc) return "reopened";
-    if (assess(sc, day).expiredSinceDecision !== undefined) return "expired";
-    const until = d.payload.exceptionUntil;
-    if (d.payload.decision === "temporary_exception" && until && until < target.a.asOf)
-      return "expired";
-    return "current";
-  };
 
   const check = (documentId: string, d: DecisionEvent, memoryText: string): SourceCheck => {
     const p = precedentOf.get(d.id);
-    const standing = p ? standingOf(p, d) : "reopened";
+    const e = p ? eligibility(targetFacts, p) : null;
+    const standing: Standing = p ? p.standing : "reopened";
     const sameGrant = d.payload.grantId === target.c.grantId;
-    const sim = p ? similarity(targetFacts, p) : 0;
-    const sharedSignals = p ? p.signals.filter((s) => targetPattern.has(s)) : [];
-    const sameResource = p?.resource === target.c.resource;
-    const samePrivilege = p?.privilege === target.c.privilege;
+    const sim = e?.similarity ?? 0;
+    const sharedSignals = e?.sharedSignals ?? [];
+    const sameResource = e?.sameResource ?? false;
+    const samePrivilege = e?.samePrivilege ?? false;
+    const blocker = e ? e.blocker : "reopened";
+    const facts = `${sameResource ? "same" : "different"} resource, ${samePrivilege ? "same" : "different"} privilege`;
     let notApplicable: string | null = null;
-    if (sameGrant) notApplicable = "it is this case’s own decision, not a precedent from another";
-    else if (standing === "superseded")
+    if (blocker === "own_grant")
+      notApplicable = "it is this case’s own decision, not a precedent from another";
+    else if (blocker === "superseded")
       notApplicable = `a later decision on ${d.payload.grantId} replaced it`;
-    else if (standing === "reopened")
+    else if (blocker === "reopened")
       notApplicable = `${d.payload.grantId} was reopened after it, so it no longer stands`;
-    else if (standing === "expired")
+    else if (blocker === "expired")
       notApplicable = `its date has passed, so it no longer covers ${d.payload.grantId}`;
     else if (baseline === "keep") notApplicable = "nothing is flagged on this case";
-    else if (sim < LEARNING.MIN_SIMILARITY)
-      notApplicable =
-        sharedSignals.length === 0
-          ? "no shared flag reason with this case"
-          : `too different (${Math.round(sim * 100)}% match; ${sameResource ? "same" : "different"} resource, ${samePrivilege ? "same" : "different"} privilege)`;
+    else if (blocker === "no_shared_reason") notApplicable = "no shared flag reason with this case";
+    else if (blocker === "resource" || blocker === "privilege")
+      notApplicable = `not the same resource and privilege (${facts})`;
+    else if (blocker === "similarity")
+      notApplicable = `too few shared flag reasons (${Math.round(sim * 100)}% match)`;
     return {
       documentId,
       decision: d,
@@ -247,7 +236,7 @@ export function verifyAdvice(
   const summary: string[] = [];
   if (support === "supported")
     summary.push(
-      `Relevant support: ${plural(supporting.length, "cited reviewer decision")} from this ledger still ${supporting.length === 1 ? "stands" : "stand"}, ${supporting.length === 1 ? "matches" : "match"} this case under the local rules and chose the final action.`,
+      `Relevant support: ${plural(supporting.length, "cited reviewer decision")} from this ledger still ${supporting.length === 1 ? "stands" : "stand"}, ${supporting.length === 1 ? "is" : "are"} on the same resource and privilege as this case with a shared flag reason, and chose the final action.`,
     );
   else if (support === "conflicting")
     summary.push(

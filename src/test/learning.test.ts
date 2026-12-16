@@ -91,7 +91,7 @@ describe("learning from reviewer decisions", () => {
 
   it("scores shared reasons, resource and privilege", () => {
     const events = decide(seed(), "GA-1002", "escalate");
-    const p = extractPrecedents(events, buildCases(events))[0];
+    const p = extractPrecedents(events, buildCases(events), "2026-12-15")[0];
     expect(p).toBeDefined();
     if (!p) return;
     expect(

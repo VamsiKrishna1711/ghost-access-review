@@ -213,7 +213,9 @@ function Memory() {
                       ? ""
                       : p.standing === "superseded"
                         ? " · replaced by a later decision, no vote"
-                        : " · case reopened, no vote"}
+                        : p.standing === "expired"
+                          ? " · date passed, no vote"
+                          : " · case reopened, no vote"}
                   </p>
                   <p className="mt-1.5 text-sm">
                     When{" "}

@@ -329,7 +329,7 @@ export function deriveWorkspace(state: LedgerState, realNow: Date): Workspace {
   const now = state.asOf ? new Date(`${state.asOf}T12:00:00.000Z`) : realNow;
   const { applied, later } = eventsAsOf(state.events, toDay(now));
   const cases = buildCases(applied);
-  const precedents = extractPrecedents(applied, cases);
+  const precedents = extractPrecedents(applied, cases, toDay(now));
   const rows = cases
     .map((c) => {
       const a = assess(c, now);

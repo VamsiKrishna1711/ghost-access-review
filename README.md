@@ -59,7 +59,7 @@ High from 55 → recommend removal. Medium from 30 → escalate. Below that → 
 
 ### Two memory layers, kept visibly apart
 
-- **Local memory** (dashed "Local" tags): precedents extracted from `decision.recorded` events in this browser. A precedent applies when it is ≥ 70% similar: same flag reasons plus the same resource or privilege.
+- **Local memory** (dashed "Local" tags): precedents extracted from `decision.recorded` events in this browser. A precedent votes only when it is on another grant, still stands on the review date, and is on the exact same resource and the exact same privilege with at least half of the flag reasons shared (similarity ≥ 70%). A looser match never votes. A temporary exception votes up to and including its end date, not after.
 - **Remote memory** (solid "Remote ✓ confirmed" tags): what Hindsight reports back — documents confirmed indexed, memories returned by recall, and memories reflect cites for its answer.
 
 The hard-expiry rule is enforced three times: in the local learning code, in the prompt sent to reflect, and again on the server after the model answers.
@@ -252,7 +252,7 @@ What to tell the customer, plainly:
 
 ## Tests
 
-`bunx vitest run` — 256 tests in `src/test/`:
+`bunx vitest run` — 261 tests in `src/test/`:
 
 - `risk.test.ts` — determinism, every scenario's level, expiry-day boundaries, exception lapse, no mutation.
 - `learning.test.ts` — a decision changes a similar case, does not leak to unrelated ones, never overrides a hard expiry, reopen keeps audit history.
@@ -293,8 +293,8 @@ The app itself is unpublished. Publishing is a separate, deliberate step.
 - **Hindsight has not been exercised live since the latest changes.** One live run with synthetic data was reported by the team on 16 Dec 2026 (commit `86c50fb`); see "Live run on record". The automated tests use a mocked Hindsight. Rehearse the remote path once more before relying on it.
 - A local-only run does not satisfy the mandatory Hindsight demo.
 - A demo save is a file you keep; there is no server copy. Restoring on a new address brings back the ledger, not cloud sync marks or answers: sync and ask again.
-- Verifying a citation checks that the cited document is a decision in the ledger that still stands, matches the case under the local rules and chose the final action. It does not judge whether the model reasoned well from it, and a citation never proves the decision caused the answer.
-- A temporary-exception decision whose end date has passed still votes in the local "with memory" answer until its case is decided again or reopened; it is refused as support for a remote answer. Superseded and reopened decisions vote in neither.
+- Verifying a citation checks that the cited document is a decision in the ledger that still stands on the review date, is on the exact same resource and privilege with a shared flag reason, and chose the final action. Only resource, privilege and flag-reason codes are compared, not the reviewer's written rationale. It does not judge whether the model reasoned well from it, and a citation never proves the decision caused the answer.
+- Local votes and remote support use one rule (`eligibility` in `learning.ts`). Superseded, reopened and expired decisions (an exception past its inclusive end date, or a decision overtaken by a hard expiry) count in neither; the decisions and their dates stay in the ledger. Exact matching is deliberately strict: a sensible precedent on a sibling resource will not count.
 - All grants, people and systems are synthetic. Nothing is read from a real identity provider.
 - No IAM integration, by design: decisions are recommendations in a ledger.
 - The ledger lives in one browser's localStorage, per web address. No accounts, no multi-reviewer sync; clearing site data or changing address loses it unless saved first.

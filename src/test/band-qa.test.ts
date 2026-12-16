@@ -199,7 +199,7 @@ describe("Band QA · a citation is support only if it is relevant and agrees", (
     expect(t.m.matches.map((m) => m.precedent.eventId)).toEqual(["dec-new"]);
     expect(t.m.recommendation).toBe("escalate");
     // History is intact.
-    const standing = extractPrecedents(events, buildCases(events)).map((p) => [
+    const standing = extractPrecedents(events, buildCases(events), "2026-12-15").map((p) => [
       p.eventId,
       p.standing,
     ]);
@@ -224,7 +224,9 @@ describe("Band QA · a citation is support only if it is relevant and agrees", (
     expect(t.m.matches).toEqual([]);
     expect(t.m.recommendation).toBe("escalate");
     expect(t.m.altered).toBe(false);
-    expect(extractPrecedents(events, buildCases(events))[0]?.standing).toBe("reopened");
+    expect(extractPrecedents(events, buildCases(events), "2026-12-15")[0]?.standing).toBe(
+      "reopened",
+    );
     expect(view(events, "GA-1002").c.decisions.map((d) => d.id)).toEqual(["dec-a"]);
   });
 
@@ -587,17 +589,32 @@ describe("Band QA · existing date policy, unchanged", () => {
     expect(after.c.decisions.map((d) => d.id)).toEqual(["dec-last-day"]);
   });
 
-  it("local votes: a lapsed exception decision still votes until its case is decided or reopened", () => {
-    // Existing local policy, left unchanged. The same decision is refused as remote support
-    // (see "an exception decision whose date has passed is not support").
+  it("local votes: an exception votes on its last valid day and not the day after", () => {
+    // Policy change after the second review: "until" is inclusive, as everywhere else.
     const events = decide(seed(), "GA-1002", "temporary_exception", {
       id: "dec-a",
-      until: "2026-12-20",
+      until: "2026-12-18",
     });
-    const later = view(events, "GA-1011", at("2026-12-21"));
-    expect(view(events, "GA-1002", at("2026-12-21")).a.needsReview).toBe(true);
-    expect(later.m.matches.map((m) => m.precedent.eventId)).toEqual(["dec-a"]);
-    expect(later.m.recommendation).toBe("temporary_exception");
+    const lastDay = view(events, "GA-1011", at("2026-12-18"));
+    expect(lastDay.m.matches.map((m) => m.precedent.eventId)).toEqual(["dec-a"]);
+    expect(lastDay.m.recommendation).toBe("temporary_exception");
+
+    const dayAfter = view(events, "GA-1011", at("2026-12-19"));
+    expect(dayAfter.m.matches).toEqual([]);
+    expect(dayAfter.m.altered).toBe(false);
+    expect(dayAfter.m.recommendation).toBe(dayAfter.a.baseline);
+    // The human decision and its date are untouched; only its vote is gone.
+    const p = extractPrecedents(events, buildCases(events), "2026-12-19")[0];
+    expect(p?.standing).toBe("expired");
+    expect(p?.exceptionUntil).toBe("2026-12-18");
+    expect(view(events, "GA-1002", at("2026-12-19")).c.lastDecision?.id).toBe("dec-a");
+
+    // verifyAdvice uses the same rule on the same days.
+    const cite = answer("temporary_exception", [mem(doc("dec-a"))]);
+    expect(verifyAdvice(cite, lastDay, events).support).toBe("supported");
+    const after = verifyAdvice(cite, dayAfter, events);
+    expect(after.support).toBe("not_applicable");
+    expect(after.unsupportedChange).toBe(true);
   });
 
   it("deliberate actions after the expiry stand, and so does removal chosen before it", () => {
@@ -627,5 +644,94 @@ describe("Band QA · existing date policy, unchanged", () => {
     const back = view(exceptionAfter, "GA-1013", at("2027-01-15"));
     expect(back.a.hardExpiry).toBe(true);
     expect(back.a.needsReview).toBe(true);
+  });
+});
+
+/** The teacher grant GA-1002 with one fact changed; transfer, signals and decision stay. */
+const teacherWith = (
+  change: { resource?: string; privilege?: "read" | "write" | "admin" | "owner" },
+  decision: "temporary_exception" | "recommend_removal" = "temporary_exception",
+): LedgerEvent[] => {
+  const changed = seed().map((e): LedgerEvent =>
+    e.type === "grant.created" && e.payload.grantId === "GA-1002"
+      ? { ...e, payload: { ...e.payload, ...change } }
+      : e,
+  );
+  return decide(
+    changed,
+    "GA-1002",
+    decision,
+    decision === "temporary_exception"
+      ? { id: "dec-teacher", until: "2027-01-14" }
+      : { id: "dec-teacher" },
+  );
+};
+
+describe("Second review · support and votes need the exact same resource and privilege", () => {
+  const cite = answer("temporary_exception", [mem(doc("dec-teacher"))]);
+
+  it("positive: same resource and same privilege votes locally and is support", () => {
+    const events = teacherWith({});
+    const t = target(events);
+    expect(t.a.baseline).toBe("escalate");
+    expect(t.m.matches.map((m) => m.precedent.eventId)).toEqual(["dec-teacher"]);
+    expect(t.m.recommendation).toBe("temporary_exception");
+    const ev = verifyAdvice(cite, t, events);
+    expect(ev.support).toBe("supported");
+    expect(ev.unsupportedChange).toBe(false);
+    expect(ev.citedDecisions[0]).toMatchObject({ sameResource: true, samePrivilege: true });
+  });
+
+  it("reproduced: a different resource with the same privilege and transfer earns nothing", () => {
+    const events = teacherWith({ resource: "unrelated-staging" });
+    const t = target(events);
+    // Local: no vote, the answer stays the rule-only one.
+    expect(t.m.matches).toEqual([]);
+    expect(t.m.altered).toBe(false);
+    expect(t.m.recommendation).toBe("escalate");
+    // Remote: the citation is real, and it is not support.
+    const ev = verifyAdvice(cite, t, events);
+    const s = ev.citedDecisions[0];
+    expect(s?.decision.id).toBe("dec-teacher");
+    expect(s).toMatchObject({ sameResource: false, samePrivilege: true, applicable: false });
+    expect(s?.sharedSignals.length).toBeGreaterThan(0);
+    expect(s?.similarity).toBe(0.75); // the score alone would have passed before this fix
+    expect(s?.notApplicable).toMatch(/different resource, same privilege/);
+    expect(ev.support).toBe("not_applicable");
+    expect(ev.supporting).toEqual([]);
+    expect(ev.unsupportedChange).toBe(true);
+  });
+
+  it("a different privilege on the same resource earns nothing", () => {
+    const events = teacherWith({ privilege: "read" });
+    const t = target(events);
+    expect(t.m.matches).toEqual([]);
+    expect(t.m.recommendation).toBe("escalate");
+    const ev = verifyAdvice(cite, t, events);
+    const s = ev.citedDecisions[0];
+    expect(s).toMatchObject({ sameResource: true, samePrivilege: false, applicable: false });
+    expect(s?.notApplicable).toMatch(/same resource, different privilege/);
+    expect(ev.support).toBe("not_applicable");
+    expect(ev.unsupportedChange).toBe(true);
+  });
+
+  it("a loose match does not contradict either: it is simply not counted", () => {
+    const events = teacherWith({ resource: "unrelated-staging" }, "recommend_removal");
+    const ev = verifyAdvice(cite, target(events), events);
+    expect(ev.contradicting).toEqual([]);
+    expect(ev.support).toBe("not_applicable");
+  });
+
+  it("hard expiry still ends in removal with an exact-match exception behind it", () => {
+    const events = decide(seed(), "GA-1001", "temporary_exception", {
+      id: "dec-soft",
+      until: "2027-01-14",
+    });
+    const t = target(events, "GA-1013");
+    expect(t.a.hardExpiry).toBe(true);
+    expect(t.m.recommendation).toBe("recommend_removal");
+    const ev = verifyAdvice(answer("temporary_exception", [mem(doc("dec-soft"))]), t, events);
+    expect(ev.finalAction).toBe("recommend_removal");
+    expect(ev.hardExpiryOverride).toBe(true);
   });
 });

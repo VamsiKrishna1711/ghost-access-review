@@ -1,5 +1,5 @@
 import type { AccessCase } from "./ledger";
-import type { Assessment } from "./risk";
+import { assess, type Assessment } from "./risk";
 import type { Decision, EventOf, LedgerEvent, Privilege, Recommendation } from "./types";
 import { dayDiff } from "./types";
 
@@ -15,14 +15,18 @@ export type Precedent = {
   resource: string;
   privilege: Privilege;
   exceptionDays?: number;
+  /** Last valid day of a temporary exception (inclusive). */
+  exceptionUntil?: string;
   /**
-   * Whether the decision still stands on its own case. Only "current" decisions vote.
-   * superseded: a later decision was recorded on the same case. reopened: the case was reopened
-   * or new evidence arrived afterwards. The event itself is never removed from the ledger.
+   * Whether the decision still stands on its own case on the review date. Only "current"
+   * decisions vote. superseded: a later decision was recorded on the same case. reopened: the
+   * case was reopened or new evidence arrived afterwards. expired: a temporary exception whose
+   * last valid day has passed, or a decision overtaken by a hard expiry on its own case.
+   * The event itself is never removed from the ledger.
    */
   standing: PrecedentStanding;
 };
-export type PrecedentStanding = "current" | "superseded" | "reopened";
+export type PrecedentStanding = "current" | "superseded" | "reopened" | "expired";
 
 export type PrecedentMatch = { precedent: Precedent; similarity: number };
 
@@ -37,7 +41,11 @@ export type MemoryRecommendation = {
   explanation: string;
 };
 
-/** 0.7 = same flag reasons plus the same resource or privilege. Reasons alone (0.6) are not enough. */
+/**
+ * A decision votes only on the exact same resource and the exact same privilege (see
+ * `eligibility`); on top of that the similarity score must reach 0.7, which then means at
+ * least half of the flag reasons are shared. A loose match never votes.
+ */
 export const LEARNING = { MIN_SIMILARITY: 0.7, MAX_MATCHES: 5 } as const;
 
 /** Signals that describe context, not the reason a case was flagged. */
@@ -46,10 +54,16 @@ const pattern = (codes: readonly string[]) => codes.filter((c) => !NON_PATTERN.h
 /** The flag reasons the rule engine compares between two cases. */
 export const patternSignals = pattern;
 
+/**
+ * @param asOf the review day (YYYY-MM-DD). Standing is judged on that day, so the local vote
+ * and the check of a remote answer see the same thing.
+ */
 export function extractPrecedents(
   events: readonly LedgerEvent[],
   cases: readonly AccessCase[],
+  asOf: string,
 ): Precedent[] {
+  const day = new Date(`${asOf}T12:00:00.000Z`);
   const byGrant = new Map(cases.map((c) => [c.grantId, c]));
   const out: Precedent[] = [];
   for (const e of events) {
@@ -67,9 +81,20 @@ export function extractPrecedents(
       resource: c.resource,
       privilege: c.privilege,
       standing:
-        c.lastDecision?.id !== e.id ? "superseded" : c.status === "open" ? "reopened" : "current",
+        c.lastDecision?.id !== e.id
+          ? "superseded"
+          : c.status === "open"
+            ? "reopened"
+            : // An exception is valid on its "until" day and expired the day after.
+              (e.payload.decision === "temporary_exception" &&
+                  e.payload.exceptionUntil !== undefined &&
+                  e.payload.exceptionUntil < asOf) ||
+                assess(c, day).expiredSinceDecision !== undefined
+              ? "expired"
+              : "current",
     };
     if (e.payload.exceptionUntil) {
+      p.exceptionUntil = e.payload.exceptionUntil;
       p.exceptionDays = Math.max(1, dayDiff(e.at.slice(0, 10), e.payload.exceptionUntil));
     }
     out.push(p);
@@ -96,6 +121,64 @@ export function similarity(
   return Math.round(score * 100) / 100;
 }
 
+export type Blocker =
+  | "own_grant"
+  | "superseded"
+  | "reopened"
+  | "expired"
+  | "no_shared_reason"
+  | "resource"
+  | "privilege"
+  | "similarity";
+export type Eligibility = {
+  /** True only when nothing blocks the decision from counting for the target. */
+  eligible: boolean;
+  blocker: Blocker | null;
+  similarity: number;
+  sameResource: boolean;
+  samePrivilege: boolean;
+  sharedSignals: string[];
+};
+
+/**
+ * The single rule for whether a past decision may count for a target case. Used by the local
+ * vote (`recommendWithMemory`) and by the check of a remote answer (`verifyAdvice`).
+ * A decision counts only if it is on another grant, still stands on the review date, is on
+ * the exact same resource and the exact same privilege, and reaches `LEARNING.MIN_SIMILARITY`.
+ */
+export function eligibility(
+  target: { grantId: string; signals: readonly string[]; resource: string; privilege: Privilege },
+  p: Precedent,
+): Eligibility {
+  const mine = new Set(pattern(target.signals));
+  const sharedSignals = p.signals.filter((s) => mine.has(s));
+  const sim = similarity(target, p);
+  const sameResource = p.resource === target.resource;
+  const samePrivilege = p.privilege === target.privilege;
+  const blocker: Blocker | null =
+    p.grantId === target.grantId
+      ? "own_grant"
+      : p.standing !== "current"
+        ? p.standing
+        : sharedSignals.length === 0
+          ? "no_shared_reason"
+          : !sameResource
+            ? "resource"
+            : !samePrivilege
+              ? "privilege"
+              : sim < LEARNING.MIN_SIMILARITY
+                ? "similarity"
+                : null;
+  return {
+    eligible: blocker === null,
+    blocker,
+    similarity: sim,
+    sameResource,
+    samePrivilege,
+    sharedSignals,
+  };
+}
+
 /**
  * How past reviewer decisions change the recommendation for a similar case.
  * Deterministic and local. A hard expiry always stays "recommend removal".
@@ -114,16 +197,17 @@ export function recommendWithMemory(
     };
   }
   const target = {
+    grantId: c.grantId,
     signals: a.signals.map((s) => s.code),
     resource: c.resource,
     privilege: c.privilege,
   };
   const matches = precedents
-    // Only a decision that still stands on another case votes. A case is never its own
-    // precedent, and a superseded or reopened decision stays in history without a vote.
-    .filter((p) => p.grantId !== c.grantId && p.standing === "current")
-    .map((precedent) => ({ precedent, similarity: similarity(target, precedent) }))
-    .filter((m) => m.similarity >= LEARNING.MIN_SIMILARITY)
+    // One rule, shared with verifyAdvice: another grant, still standing on the review date,
+    // exact same resource and privilege. Everything else stays in history without a vote.
+    .map((precedent) => ({ precedent, e: eligibility(target, precedent) }))
+    .filter((m) => m.e.eligible)
+    .map((m) => ({ precedent: m.precedent, similarity: m.e.similarity }))
     .sort((x, y) => y.similarity - x.similarity || y.precedent.at.localeCompare(x.precedent.at))
     .slice(0, LEARNING.MAX_MATCHES);
 
@@ -183,7 +267,7 @@ export function recommendWithMemory(
     matches,
     explanation:
       preferred !== a.baseline
-        ? `${cite} on the same pattern chose "${preferred.replace("_", " ")}", so the recommendation moves away from the rule-only answer.`
+        ? `${cite} on the same resource and privilege chose "${preferred.replace("_", " ")}", so the recommendation moves away from the rule-only answer.`
         : `${cite} agree with the rule-only answer.`,
   };
   if (preferred === "temporary_exception" && median) out.suggestedExceptionDays = median;

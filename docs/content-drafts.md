@@ -29,7 +29,7 @@ rebuilds every case from that log.
 1. _Rules._ A deterministic risk engine with named weights (role transfer, ended project,
    dormancy, expiry). Same ledger and date, same answer. No model involved.
 2. _Local precedent._ When a reviewer records a decision, it becomes a precedent. A later
-   case with the same flag reasons and the same resource or privilege starts from that
+   case with the same flag reasons, the same resource and the same privilege starts from that
    decision and cites its event ID and the reviewer's rationale.
 3. _Hindsight Cloud._ Opt-in. Each ledger event is retained as one document with a stable
    ID. For a case, the server calls Recall, then Reflect, and returns the answer with the
