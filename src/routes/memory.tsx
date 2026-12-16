@@ -149,9 +149,10 @@ function Memory() {
       <p className="label-mono">Memory · two layers, kept apart</p>
       <h1 className="display mt-4 text-[clamp(4rem,13vw,9rem)]">Memory.</h1>
       <p className="mt-6 max-w-2xl text-lg font-semibold leading-snug">
-        A decision you record is a precedent for as long as it stands. Similar cases later start
-        from what you decided, not from the rule table alone. A decision that is replaced or whose
-        case is reopened stays in the history without a vote. A hard expiry is never softened.
+        A decision you record is a precedent for as long as it stands. Later cases on the same
+        resource and the same privilege, flagged for a shared reason, start from what you decided,
+        not from the rule table alone. A decision that is replaced, whose case is reopened or whose
+        date has passed stays in the history without a vote. A hard expiry is never softened.
       </p>
 
       {ws.state.source ? null : (
@@ -190,8 +191,8 @@ function Memory() {
                 <>
                   <p className="mt-2 text-sm">
                     Try it: open GA-1002 (role transfer on the billing console), record a temporary
-                    exception, then look at GA-1011. Its recommendation changes because it has the
-                    same pattern.
+                    exception, then look at GA-1011. Its recommendation changes because it is on the
+                    same resource and privilege, flagged for the same reason.
                   </p>
                   <Link
                     to="/"

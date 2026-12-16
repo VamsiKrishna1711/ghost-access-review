@@ -48,8 +48,9 @@ Other places checked for the same rule, after the fix:
    - still **stands**: not replaced by a later decision on its case, not reopened, and its
      date has not passed (a temporary exception past its end date, or a case that passed a
      hard expiry after the decision),
-   - **matches** the target under the existing local rule engine: `similarity` at or above
-     `LEARNING.MIN_SIMILARITY` (shared flag reasons, then resource, then privilege).
+   - **matches** the target under the local rule (`eligibility`): the exact same resource and
+     the exact same privilege, and `similarity` at or above `LEARNING.MIN_SIMILARITY`
+     (tightened after `ee33149`, see "Second review").
 3. **Action agreement.** The reviewer chose the action the final answer gives.
 
 Outcome, shown as one tag:

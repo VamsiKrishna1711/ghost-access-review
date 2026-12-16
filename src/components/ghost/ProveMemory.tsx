@@ -247,8 +247,8 @@ function Body({
             ) : (
               <p data-testid="prove-local-citation">
                 <strong>Not applied.</strong> No standing {PROOF.TEACHER} decision matches this case
-                right now (reopened, replaced, or not close enough), so no citation is shown.{" "}
-                {after.explanation}
+                right now (reopened, replaced, past its end date, or not on the same resource and
+                privilege), so no citation is shown. {after.explanation}
               </p>
             )
           ) : (
