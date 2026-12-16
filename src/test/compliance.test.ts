@@ -405,6 +405,7 @@ describe("3 · a precedent is attributed only to a verified, cited decision", ()
     });
     expect(prompt).toMatch(/NOT a reviewer\s+decision/);
     expect(prompt).toContain("No prior reviewer decision found");
+    expect(prompt).toMatch(/replaced by another decision[\s\S]*no longer stands/);
     expect(prompt).toContain("if a hard expiry has passed you must answer recommend_removal");
   });
 });

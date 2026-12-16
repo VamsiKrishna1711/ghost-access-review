@@ -25,6 +25,18 @@
 | 6   | Date policy at the edges was untested and undocumented.                                                                                                                                                                                                                                               | Confirmed untested for the cases listed under "Date policy".                                                                                                                                                                | Tests added that record the existing behaviour. **No rule was changed.**                                                                                                                                                                                                                                       |
 | 7   | An older browser check expected a missing server setting.                                                                                                                                                                                                                                             | Yes. It failed once all three settings were present.                                                                                                                                                                        | The check now reads what the running server reports and asserts the matching path. It is a working script outside the repository (the repository holds no browser scripts).                                                                                                                                    |
 
+Other places checked for the same rule, after the fix:
+
+- Case drawer source lists ("Cited by the answer", "Recalled for this case"): a source was
+  linked as "ledger [id]" from the shape of its id alone. It is now linked only if that
+  document is in the applied ledger; otherwise it reads "not in this ledger on the review date".
+- Memory page: the list of past decisions marks the ones with no vote; the intro no longer
+  says every decision is a precedent.
+- Server prompt: tells the model that a replaced or reopened decision no longer stands.
+- Read and found consistent, no change: Home queue, "Effect on cases waiting now", the basis
+  saved with a new decision, the case file sent to Hindsight (it holds no precedents), the
+  report and its CSV (they do not use memory), History, and the pilot (same local rules).
+
 ## The three questions (`src/lib/ghost/advice-evidence.ts`)
 
 1. **Source identity.** The cited memory's document id is exactly the document of a

@@ -149,8 +149,9 @@ function Memory() {
       <p className="label-mono">Memory · two layers, kept apart</p>
       <h1 className="display mt-4 text-[clamp(4rem,13vw,9rem)]">Memory.</h1>
       <p className="mt-6 max-w-2xl text-lg font-semibold leading-snug">
-        Every decision you record becomes a precedent. Similar cases later start from what you
-        decided, not from the rule table alone. A hard expiry is never softened.
+        A decision you record is a precedent for as long as it stands. Similar cases later start
+        from what you decided, not from the rule table alone. A decision that is replaced or whose
+        case is reopened stays in the history without a vote. A hard expiry is never softened.
       </p>
 
       {ws.state.source ? null : (

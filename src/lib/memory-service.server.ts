@@ -279,6 +279,8 @@ export function buildAdvicePrompt(input: AdviceInput): string {
     '"Access review decision ... by reviewer ...". A project ending, a role transfer, a grant',
     "expiring, an access being used or an exception being approved is evidence, NOT a reviewer",
     "decision: never describe such a memory as something a reviewer decided or preferred.",
+    "A reviewer decision that was later replaced by another decision on the same grant, or",
+    "whose case was reopened afterwards, no longer stands: do not rely on it.",
     "Name only the reviewer decisions you actually remember, by grant. If you remember no",
     'reviewer decision for a similar grant, say exactly "No prior reviewer decision found" and',
     "base your answer on the case file and rules alone. Do not invent precedents.",

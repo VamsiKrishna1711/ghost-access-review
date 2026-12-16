@@ -23,7 +23,7 @@ import {
   addDays,
   type Decision,
 } from "@/lib/ghost/types";
-import type { RemoteMemory } from "@/lib/memory-contract";
+import { CITATIONS_KEPT, RECALL_KEPT, type RemoteMemory } from "@/lib/memory-contract";
 
 import { AdviceSummary } from "./AdviceSummary";
 import { HistoryNotice } from "./HistoryNotice";
@@ -83,6 +83,7 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
     () => (advice ? verifyAdvice(advice, row, ws.applied) : null),
     [advice, row, ws.applied],
   );
+  const ledgerDocs = useMemo(() => new Set(ws.applied.map(documentIdFor)), [ws.applied]);
   const localIds = useMemo(() => new Set(c.timeline.map((e) => e.id)), [c.timeline]);
 
   const [decision, setDecision] = useState<Decision>(
@@ -333,14 +334,16 @@ function CaseBody({ row, now }: { row: CaseRow; now: Date }) {
                   ) : null}
                   <RemoteList
                     title="Cited by the answer"
-                    items={advice.citations}
+                    items={advice.citations.slice(0, CITATIONS_KEPT)}
                     localIds={localIds}
+                    ledgerDocs={ledgerDocs}
                     empty="Hindsight listed no supporting memories for this answer."
                   />
                   <RemoteList
                     title="Recalled for this case"
-                    items={advice.recalled}
+                    items={advice.recalled.slice(0, RECALL_KEPT)}
                     localIds={localIds}
+                    ledgerDocs={ledgerDocs}
                     empty="Recall returned nothing. Documents may still be indexing."
                   />
                 </div>
@@ -553,11 +556,14 @@ function RemoteList({
   title,
   items,
   localIds,
+  ledgerDocs,
   empty,
 }: {
   title: string;
   items: RemoteMemory[];
   localIds: Set<string>;
+  /** Document ids of the ledger as applied on the review date. Only these are linked. */
+  ledgerDocs: Set<string>;
   empty: string;
 }) {
   return (
@@ -577,7 +583,11 @@ function RemoteList({
                   <Tag solid>Remote ✓ confirmed</Tag>
                   {r.type ? <Tag>{r.type}</Tag> : null}
                   {local ? (
-                    localIds.has(local) ? (
+                    !ledgerDocs.has(r.documentId ?? "") ? (
+                      <span className="label-mono" data-testid="remote-unmatched">
+                        not in this ledger on the review date
+                      </span>
+                    ) : localIds.has(local) ? (
                       <a href={`#ev-${local}`} className="label-mono underline underline-offset-2">
                         ↔ this case [{local}]
                       </a>
