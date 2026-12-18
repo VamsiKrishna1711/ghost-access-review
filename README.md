@@ -307,4 +307,4 @@ The app itself is unpublished. Publishing is a separate, deliberate step.
 - Pilot: one snapshot at a time, 1,000 rows, loaded once; there is no re-import that merges a newer snapshot into existing decisions. Seat costs are taken from the file as given.
 - The printed report was checked in headless Chromium only; other browsers' print layouts were not checked.
 - Local similarity is a simple, explainable score, not a learned model.
-- The 3D scene needs WebGL; without it a static pixel ghost with the same clickable cases is shown.
+- The review screen shows a still pixel ghost with the same clickable cases by default. The 3D scene is opt-in ("Enable 3D"), needs WebGL, and stops drawing while it is hidden, off screen or behind a drawer or dialog.

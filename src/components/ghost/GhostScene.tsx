@@ -14,6 +14,8 @@ type Props = {
   onSelect: (grantId: string) => void;
   /** No orbiting or bobbing; the scene only redraws while it is dragged. */
   still: boolean;
+  /** Hidden, off screen or behind a dialog: draw nothing at all. */
+  idle: boolean;
   /** Bump to snap the camera back to its starting view. */
   resetSignal: number;
   onReady: () => void;
@@ -128,33 +130,55 @@ function Nodes({
       }),
     [nodes],
   );
+  // Chips never move, so where each leader starts is measured once and again only after a resize.
+  const anchors = useRef<Map<string, { x: number; y: number; left: boolean }> | null>(null);
+  useEffect(() => {
+    anchors.current = null;
+    const ro = new ResizeObserver(() => {
+      anchors.current = null;
+    });
+    if (overlay.current) ro.observe(overlay.current);
+    for (const chip of labels.current.values()) ro.observe(chip);
+    return () => ro.disconnect();
+  }, [placed, labels, overlay]);
+
   useFrame(({ camera, size }, delta) => {
     const g = ring.current;
     if (!g) return;
     if (!still) g.rotation.y += Math.min(delta, 0.05) * ORBIT_SPEED;
     g.updateMatrixWorld();
-    const box = overlay.current?.getBoundingClientRect();
-    if (!box) return;
+    // All layout reads happen here, before any write, and only when the cache was cleared.
+    let at = anchors.current;
+    if (!at) {
+      const box = overlay.current?.getBoundingClientRect();
+      if (!box) return;
+      at = new Map();
+      for (const [id, chip] of labels.current) {
+        const left = chip.dataset["side"] === "left";
+        const r = chip.getBoundingClientRect();
+        at.set(id, {
+          x: (left ? r.right : r.left) - box.left,
+          y: r.top + r.height / 2 - box.top,
+          left,
+        });
+      }
+      anchors.current = at;
+    }
     for (const n of placed) {
-      const chip = labels.current.get(n.grantId);
+      const from = at.get(n.grantId);
       const line = lines.current.get(n.grantId);
-      if (!chip || !line) continue;
+      if (!from || !line) continue;
       world.set(n.pos[0], n.pos[1], n.pos[2]).applyMatrix4(g.matrixWorld).project(camera);
       // Draw the leader only while the cube is on its chip's side, so no line crosses the ghost.
-      const left = chip.dataset["side"] === "left";
-      if (world.z > 1 || (left ? world.x > -0.12 : world.x < 0.12)) {
-        line.style.visibility = "hidden";
+      if (world.z > 1 || (from.left ? world.x > -0.12 : world.x < 0.12)) {
+        if (line.style.visibility !== "hidden") line.style.visibility = "hidden";
         continue;
       }
-      // Chips never move; only the leader line follows the cube.
-      const r = chip.getBoundingClientRect();
-      const fromX = (left ? r.right : r.left) - box.left;
-      const fromY = r.top + r.height / 2 - box.top;
-      line.setAttribute("x1", fromX.toFixed(1));
-      line.setAttribute("y1", fromY.toFixed(1));
+      line.setAttribute("x1", from.x.toFixed(1));
+      line.setAttribute("y1", from.y.toFixed(1));
       line.setAttribute("x2", ((world.x * 0.5 + 0.5) * size.width).toFixed(1));
       line.setAttribute("y2", ((-world.y * 0.5 + 0.5) * size.height).toFixed(1));
-      line.style.visibility = "visible";
+      if (line.style.visibility !== "visible") line.style.visibility = "visible";
     }
   });
   return (
@@ -186,7 +210,12 @@ function Nodes({
   );
 }
 
-function Rig({ resetSignal, onReady, still }: Pick<Props, "resetSignal" | "onReady" | "still">) {
+function Rig({
+  resetSignal,
+  onReady,
+  still,
+  idle,
+}: Pick<Props, "resetSignal" | "onReady" | "still" | "idle">) {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const { gl, invalidate, camera, size } = useThree();
   const narrow = size.width / Math.max(size.height, 1) < 1.05;
@@ -215,7 +244,7 @@ function Rig({ resetSignal, onReady, still }: Pick<Props, "resetSignal" | "onRea
     }
   }, [resetSignal, invalidate]);
 
-  useEffect(() => invalidate(), [still, invalidate]);
+  useEffect(() => invalidate(), [still, idle, invalidate]);
 
   useFrame(() => {
     if (!ready.current) {
@@ -243,6 +272,7 @@ export default function GhostScene({
   nodes,
   onSelect,
   still,
+  idle,
   resetSignal,
   onReady,
   labels,
@@ -252,10 +282,10 @@ export default function GhostScene({
   return (
     <Canvas
       flat
-      dpr={[1, 2]}
-      frameloop={still ? "demand" : "always"}
+      dpr={1}
+      frameloop={idle ? "never" : still ? "demand" : "always"}
       camera={{ position: [0, 3.3, 9.2], fov: 38, near: 0.1, far: 60 }}
-      gl={{ antialias: true, powerPreference: "low-power" }}
+      gl={{ antialias: false, powerPreference: "low-power" }}
       aria-label="3D voxel ghost surrounded by access nodes. Drag to rotate."
       role="img"
     >
@@ -271,7 +301,7 @@ export default function GhostScene({
         lines={lines}
         overlay={overlay}
       />
-      <Rig resetSignal={resetSignal} onReady={onReady} still={still} />
+      <Rig resetSignal={resetSignal} onReady={onReady} still={still} idle={idle} />
     </Canvas>
   );
 }

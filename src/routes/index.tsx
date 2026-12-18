@@ -192,7 +192,7 @@ function Review() {
           </div>
         </div>
         <div className="lg:col-span-7">
-          <GhostStage nodes={nodes} onSelect={openCase} />
+          <GhostStage nodes={nodes} onSelect={openCase} suspended={active !== null || adding} />
         </div>
       </section>
 
